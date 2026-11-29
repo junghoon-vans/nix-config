@@ -162,15 +162,11 @@ class PackagedHermesIntegration(unittest.TestCase):
             cls.expected_command,
             launchd_plist,
             agent_desktop_command,
-            ego_share_root,
-            omp_skill_source,
+            ego_command,
         ) = INPUTS
         cls.launchd_plist = Path(launchd_plist)
         cls.expected_agent_desktop_command = Path(agent_desktop_command)
-        cls.ego_share_root = Path(ego_share_root)
-        cls.expected_ego_skill = cls.ego_share_root / "ego-browser"
-        cls.expected_ego_command = cls.ego_share_root.parent / "bin/ego-browser"
-        cls.omp_skill_source = Path(omp_skill_source)
+        cls.expected_ego_command = Path(ego_command)
         temporary = tempfile.TemporaryDirectory(prefix="hermes-runtime-check-")
         cls.addClassCleanup(temporary.cleanup)
         cls.root = Path(temporary.name)
@@ -212,13 +208,13 @@ class PackagedHermesIntegration(unittest.TestCase):
             "This skill is exposed only through the generated common skills root.\n"
         )
         (cls.apm_skill_dir / "SKILL.md").write_text(cls.apm_skill_content)
-        cls.stale_ego_skill = cls.root / ".agents" / "skills" / "ego-browser"
-        cls.stale_ego_skill.mkdir(parents=True)
-        cls.stale_ego_content = (
-            "---\nname: ego-browser\ndescription: Stale user-owned fixture.\n---\n"
-            "STALE EGO SKILL MUST NOT WIN.\n"
+        cls.expected_ego_skill = cls.root / ".agents" / "skills" / "ego-browser"
+        cls.expected_ego_skill.mkdir(parents=True)
+        cls.ego_skill_content = (
+            "---\nname: ego-browser\ndescription: APM browser skill fixture.\n---\n"
+            "Read the installed CLI guide before using the browser.\n"
         )
-        (cls.stale_ego_skill / "SKILL.md").write_text(cls.stale_ego_content)
+        (cls.expected_ego_skill / "SKILL.md").write_text(cls.ego_skill_content)
         global_roots = [
             path
             for path in cls.config["skills"]["external_dirs"]
@@ -234,11 +230,17 @@ class PackagedHermesIntegration(unittest.TestCase):
         cls.defaults_path = cls.root / "hermes-nix-defaults.yaml"
         cls.defaults_path.write_text(json.dumps(cls.config))
         cls.prepare_config_script = Path(os.environ["HERMES_PREPARE_CONFIG"])
-        cls.old_store_root = "/nix/store/old-hermes-ego-browser/share"
+        retired_ego_root = cls.root / "retired-ego-package" / "share"
+        retired_ego_skill = retired_ego_root / "ego-browser"
+        retired_ego_skill.mkdir(parents=True)
+        (retired_ego_skill / "SKILL.md").write_text(
+            "---\nname: ego-browser\ndescription: Retired Nix skill fixture.\n---\n"
+        )
+        cls.old_store_root = str(retired_ego_root)
         previous = copy.deepcopy(cls.config)
         previous["skills"]["external_dirs"] = [isolated_global_root, cls.old_store_root]
         previous["nix_managed_skill_dirs"] = [
-            "/nix/store/old-hermes-ego-browser/share",
+            cls.old_store_root,
             "/nix/store/old-hermes-provider/skills",
         ]
         previous["nix_managed_skill_names"] = ["ego-browser"]
@@ -323,7 +325,6 @@ class PackagedHermesIntegration(unittest.TestCase):
         self.assertIn("github", names)
         self.assertIn("hermes-agent", names)
         self.assertIn("ego-browser", names)
-        self.assertIn(str(self.ego_share_root), self.config["skills"]["external_dirs"])
 
         apm_view = json.loads(skill_view("hermes-apm-fixture", preprocess=False))
         self.assertTrue(apm_view.get("success"), apm_view)
@@ -339,8 +340,7 @@ class PackagedHermesIntegration(unittest.TestCase):
         self.assertTrue(ego_view.get("success"), ego_view)
         ego_skill_file = self.expected_ego_skill / "SKILL.md"
         self.assertEqual(Path(ego_view["skill_dir"]).resolve(), self.expected_ego_skill.resolve())
-        self.assertEqual(ego_view["content"], ego_skill_file.read_text())
-        self.assertEqual(self.omp_skill_source.resolve(), self.expected_ego_skill.resolve())
+        self.assertEqual(ego_view["content"], self.ego_skill_content)
         self.assertEqual(self.resolve_omp(self.config)["provider"], "omp-acp")
         print(
             "Generated-config skills: hermes-apm-fixture, omp-web-search, ego-browser, "
@@ -638,14 +638,13 @@ atexit.register(_record_runtime)
             {"discord": True, "slack": True, "telegram": True},
         )
 
-    def test_omp_read_discovers_official_ego_skill_from_launchd_path(self):
+    def test_omp_read_discovers_apm_ego_skill_from_launchd_path(self):
         definition = plistlib.loads(self.launchd_plist.read_bytes())
         launchd_path = definition["EnvironmentVariables"]["PATH"]
         home = self.root / "omp-skill-discovery-home"
         agent_dir = home / ".omp" / "agent"
-        skill_link = agent_dir / "skills" / "ego-browser"
-        skill_link.parent.mkdir(parents=True)
-        skill_link.symlink_to(self.expected_ego_skill, target_is_directory=True)
+        skill = home / ".agents" / "skills" / "ego-browser"
+        shutil.copytree(self.expected_ego_skill, skill)
 
         result = subprocess.run(
             ["omp", "read", "skill://ego-browser"],
@@ -663,7 +662,7 @@ atexit.register(_record_runtime)
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn((self.expected_ego_skill / "SKILL.md").read_text(), result.stdout)
+        self.assertIn(self.ego_skill_content, result.stdout)
 
     def test_home_manager_agent_is_outside_upstream_service_ownership(self):
         from hermes_cli import gateway
@@ -1320,9 +1319,9 @@ atexit.register(_record_runtime)
 
 if __name__ == "__main__":
     INPUTS = sys.argv[1:]
-    if len(INPUTS) != 9:
+    if len(INPUTS) != 8:
         raise SystemExit(
             "usage: test_packaged_runtime.py CONFIG PROVIDER DELEGATION VERSION OMP LAUNCHD_PLIST "
-            "AGENT_DESKTOP_EXECUTABLE EGO_SHARE_ROOT OMP_SKILL_SOURCE"
+            "AGENT_DESKTOP_EXECUTABLE EGO_EXECUTABLE"
         )
     unittest.main(argv=[sys.argv[0]], verbosity=2)

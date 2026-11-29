@@ -113,12 +113,11 @@ account or workstation activation is needed.
 
 ## Hermes browser and desktop CLI
 
-Hermes routes browser and native-desktop work through the official pinned CLIs, not custom local
-adapters or OMP delegation. The `omp-worker` profile enables Hermes's local terminal
-(`backend: local`) for these commands. CLI versions and integrity pins are recorded in
-[`release-pins.json`](../release-pins.json); the installed skills and each pinned CLI's `--help`
-output are authoritative. Recheck them when a CLI pin changes instead of relying on remembered
-syntax.
+Hermes routes browser and native-desktop work through their local CLIs, not OMP delegation.
+The `omp-worker` profile enables Hermes's local terminal (`backend: local`) for these commands.
+The browser launcher runs the CLI bundled in the separately installed Ego Lite app; APM pins
+its skill. The Agent Desktop CLI is pinned in [`release-pins.json`](../release-pins.json).
+Use the installed skills and the matching CLI help rather than remembered syntax.
 
 For browser work, load the official `ego-browser` skill, run its guide through the local terminal,
 and follow it:

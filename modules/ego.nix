@@ -15,7 +15,7 @@ in
     package = lib.mkOption {
       type = lib.types.package;
       default = egoLite;
-      description = "CLI launcher for a separately installed Ego Lite app and pinned official browser skill.";
+      description = "CLI launcher for a separately installed Ego Lite app.";
     };
   };
 
