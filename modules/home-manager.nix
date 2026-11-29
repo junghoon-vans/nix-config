@@ -114,6 +114,11 @@ in
       }
     );
     ".omp/agent/lsp.yml".source = ../home/.omp/agent/lsp.yml;
+    ".omp/agent/AGENTS.md".text = ''
+      Apply Poteto Mode from the first user message. Follow the instructions below.
+
+      @~/.agents/skills/poteto-mode/SKILL.md
+    '';
     ".omp/agent/RULES.md".source = ../home/.omp/agent/RULES.md;
     ".omp/agent/agents/frontend.md".source = ../home/.omp/agent/agents/frontend.md;
     ".omp/agent/agents/frontend-deep.md".source = ../home/.omp/agent/agents/frontend-deep.md;
