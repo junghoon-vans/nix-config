@@ -2896,6 +2896,184 @@ dependencies:
   - path: LICENSE
     source: LICENSE
     hash: sha256:9f8785b47596b2993a17a3fa8d747ae63126a2c5e80a9e77195a907273d71839
+- repo_url: obsidianmd/obsidian-skills
+  name: defuddle
+  host: github.com
+  resolved_commit: b110b2f8e9eb1f287892f937050dfd40af862cbb
+  resolved_ref: 1.2.1
+  version: 1.2.1
+  virtual_path: plugins/obsidian/skills/defuddle
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/defuddle
+  - .agents/skills/defuddle/LICENSE
+  - .agents/skills/defuddle/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/defuddle/LICENSE: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+    .agents/skills/defuddle/SKILL.md: sha256:58902192d0433d133a35efc1b46cc49ceef891a465f9fd4e709d6e824c9561fb
+  content_hash: sha256:32d753a7b9bf1e30dcabc38dc50bbf9bea92326b95e815dceff972de41b78549
+  constraint: 1.2.1
+  resolved_tag: 1.2.1
+  resolved_at: '2026-11-29T06:57:05+00:00'
+  carried_licenses:
+  - path: LICENSE
+    source: plugins/obsidian/LICENSE
+    hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- repo_url: obsidianmd/obsidian-skills
+  name: json-canvas
+  host: github.com
+  resolved_commit: b110b2f8e9eb1f287892f937050dfd40af862cbb
+  resolved_ref: 1.2.1
+  version: 1.2.1
+  virtual_path: plugins/obsidian/skills/json-canvas
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/json-canvas
+  - .agents/skills/json-canvas/LICENSE
+  - .agents/skills/json-canvas/SKILL.md
+  - .agents/skills/json-canvas/references/EXAMPLES.md
+  deployed_file_hashes:
+    .agents/skills/json-canvas/LICENSE: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+    .agents/skills/json-canvas/SKILL.md: sha256:4db4e69eea910b598c249e41bcdda85a70856348adaf11c35371198e258d50a6
+    .agents/skills/json-canvas/references/EXAMPLES.md: sha256:f5ce15a4b74643122396265e8c37c828874a4005794de2aee7030662968768eb
+  content_hash: sha256:ea05f2df96df5c9fc7e030288a6ea2def0515d0b23b5518462967e66342648a1
+  constraint: 1.2.1
+  resolved_tag: 1.2.1
+  resolved_at: '2026-11-29T06:57:05+00:00'
+  carried_licenses:
+  - path: LICENSE
+    source: plugins/obsidian/LICENSE
+    hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- repo_url: obsidianmd/obsidian-skills
+  name: knap
+  host: github.com
+  resolved_commit: b110b2f8e9eb1f287892f937050dfd40af862cbb
+  resolved_ref: 1.2.1
+  version: 1.2.1
+  virtual_path: plugins/obsidian/skills/knap
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/knap
+  - .agents/skills/knap/LICENSE
+  - .agents/skills/knap/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/knap/LICENSE: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+    .agents/skills/knap/SKILL.md: sha256:252d2146d9acc76e1b184bd75e4212a3eae3a8b2a77ad8c578b1d8d6a813e22a
+  content_hash: sha256:fd6b4bacaca773193541a23eb11a5ff12d6aee43b5264f604d6d3c5c5915b1c4
+  constraint: 1.2.1
+  resolved_tag: 1.2.1
+  resolved_at: '2026-11-29T06:57:05+00:00'
+  carried_licenses:
+  - path: LICENSE
+    source: plugins/obsidian/LICENSE
+    hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- repo_url: obsidianmd/obsidian-skills
+  name: obsidian-bases
+  host: github.com
+  resolved_commit: b110b2f8e9eb1f287892f937050dfd40af862cbb
+  resolved_ref: 1.2.1
+  version: 1.2.1
+  virtual_path: plugins/obsidian/skills/obsidian-bases
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/obsidian-bases
+  - .agents/skills/obsidian-bases/LICENSE
+  - .agents/skills/obsidian-bases/SKILL.md
+  - .agents/skills/obsidian-bases/references/FUNCTIONS_REFERENCE.md
+  deployed_file_hashes:
+    .agents/skills/obsidian-bases/LICENSE: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+    .agents/skills/obsidian-bases/SKILL.md: sha256:7a1659e2c00e7b74c8767002213dd977967ddd30dd15a7f33b693e783a4546e9
+    .agents/skills/obsidian-bases/references/FUNCTIONS_REFERENCE.md: sha256:208fd63aead9bca1975626fea52605e6ab9434dc0529d923feb36b18b8877d3b
+  content_hash: sha256:df365d84ec7be6943e190822a6202fcd6e2c498e2952cca3393727166beb7ea6
+  constraint: 1.2.1
+  resolved_tag: 1.2.1
+  resolved_at: '2026-11-29T06:57:05+00:00'
+  carried_licenses:
+  - path: LICENSE
+    source: plugins/obsidian/LICENSE
+    hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- repo_url: obsidianmd/obsidian-skills
+  name: obsidian-cli
+  host: github.com
+  resolved_commit: b110b2f8e9eb1f287892f937050dfd40af862cbb
+  resolved_ref: 1.2.1
+  version: 1.2.1
+  virtual_path: plugins/obsidian/skills/obsidian-cli
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/obsidian-cli
+  - .agents/skills/obsidian-cli/LICENSE
+  - .agents/skills/obsidian-cli/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/obsidian-cli/LICENSE: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+    .agents/skills/obsidian-cli/SKILL.md: sha256:28f66289b1cf1d245807766d4dafb6f5f76eadc986fe4a7f224da51f50aa7524
+  content_hash: sha256:82603e956fb49ccd04a0970f7bcff4305230dcb00fc55649cbc475d2d0d8cbb0
+  constraint: 1.2.1
+  resolved_tag: 1.2.1
+  resolved_at: '2026-11-29T06:57:13+00:00'
+  carried_licenses:
+  - path: LICENSE
+    source: plugins/obsidian/LICENSE
+    hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- repo_url: obsidianmd/obsidian-skills
+  name: obsidian-headless
+  host: github.com
+  resolved_commit: b110b2f8e9eb1f287892f937050dfd40af862cbb
+  resolved_ref: 1.2.1
+  version: 1.2.1
+  virtual_path: plugins/obsidian/skills/obsidian-headless
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/obsidian-headless
+  - .agents/skills/obsidian-headless/LICENSE
+  - .agents/skills/obsidian-headless/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/obsidian-headless/LICENSE: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+    .agents/skills/obsidian-headless/SKILL.md: sha256:8baf2318c12a085e260684ccb4f95012d7d8217f677188f58b1de22f31db4754
+  content_hash: sha256:c82735d9f4cf89675ee8ecc08f71bdd464476b50e89de940e02c8de0be303414
+  constraint: 1.2.1
+  resolved_tag: 1.2.1
+  resolved_at: '2026-11-29T06:57:20+00:00'
+  carried_licenses:
+  - path: LICENSE
+    source: plugins/obsidian/LICENSE
+    hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- repo_url: obsidianmd/obsidian-skills
+  name: obsidian-markdown
+  host: github.com
+  resolved_commit: b110b2f8e9eb1f287892f937050dfd40af862cbb
+  resolved_ref: 1.2.1
+  version: 1.2.1
+  virtual_path: plugins/obsidian/skills/obsidian-markdown
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/obsidian-markdown
+  - .agents/skills/obsidian-markdown/LICENSE
+  - .agents/skills/obsidian-markdown/SKILL.md
+  - .agents/skills/obsidian-markdown/references/CALLOUTS.md
+  - .agents/skills/obsidian-markdown/references/EMBEDS.md
+  - .agents/skills/obsidian-markdown/references/PROPERTIES.md
+  deployed_file_hashes:
+    .agents/skills/obsidian-markdown/LICENSE: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+    .agents/skills/obsidian-markdown/SKILL.md: sha256:f1c4ff5257d3f9743af797d755cabeef129f553704d5ff67ebf1239f9569f081
+    .agents/skills/obsidian-markdown/references/CALLOUTS.md: sha256:9912ec2e3f8711f65b8ceb82cc19cbffc5e6f8ccf2ab627e18926c522c383d8b
+    .agents/skills/obsidian-markdown/references/EMBEDS.md: sha256:63b6205507e28fb58cf200bc348a2b139e50ae739743e2e6316732148973cb7a
+    .agents/skills/obsidian-markdown/references/PROPERTIES.md: sha256:f2d01b096a1c981a675e86b6a8c46bab271b278497646d465467b8120043b87c
+  content_hash: sha256:e43786117bb33f6bed7b75bddf4739a4bbe18cd67f370e19ffd4c652e0490ea6
+  constraint: 1.2.1
+  resolved_tag: 1.2.1
+  resolved_at: '2026-11-29T06:57:20+00:00'
+  carried_licenses:
+  - path: LICENSE
+    source: plugins/obsidian/LICENSE
+    hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
 - repo_url: openai/skills
   name: gh-address-comments
   host: github.com
@@ -7902,6 +8080,33 @@ deployments:
   content_hash: sha256:8bb24dbb8ae59fd4017a6dd78f399caead9c62a205a343e9b4b4706fb4869914
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/defuddle
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/defuddle
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/defuddle
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/defuddle/LICENSE
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/defuddle
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/defuddle
+  content_hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/defuddle/SKILL.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/defuddle
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/defuddle
+  content_hash: sha256:58902192d0433d133a35efc1b46cc49ceef891a465f9fd4e709d6e824c9561fb
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/design-taste-frontend
   runtime: null
   scope: user
@@ -8991,6 +9196,42 @@ deployments:
   content_hash: sha256:a00c5bd1d7c58b9f210145d869e65352c5c5989ac7d4ecfef8e63c0d23151481
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/json-canvas
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/json-canvas
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/json-canvas
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/json-canvas/LICENSE
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/json-canvas
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/json-canvas
+  content_hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/json-canvas/SKILL.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/json-canvas
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/json-canvas
+  content_hash: sha256:4db4e69eea910b598c249e41bcdda85a70856348adaf11c35371198e258d50a6
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/json-canvas/references/EXAMPLES.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/json-canvas
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/json-canvas
+  content_hash: sha256:f5ce15a4b74643122396265e8c37c828874a4005794de2aee7030662968768eb
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/ketchup
   runtime: null
   scope: user
@@ -9043,6 +9284,33 @@ deployments:
   - cursor/plugins/pstack/skills/ketchup
   active_owner: cursor/plugins/pstack/skills/ketchup
   content_hash: sha256:f2923ffd14f6fc778f75a47aaed1f317fb5fd00b5701ca769d6446c74106dead
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/knap
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/knap
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/knap
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/knap/LICENSE
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/knap
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/knap
+  content_hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/knap/SKILL.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/knap
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/knap
+  content_hash: sha256:252d2146d9acc76e1b184bd75e4212a3eae3a8b2a77ad8c578b1d8d6a813e22a
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/kordoc
@@ -9655,6 +9923,150 @@ deployments:
   - openai/skills/skills/.curated/notion-research-documentation
   active_owner: openai/skills/skills/.curated/notion-research-documentation
   content_hash: sha256:c1e704d6b28b4414fd8d37b07095859704e34ce92041fa872b15e53da15dfa2a
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-bases
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-bases
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-bases
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-bases/LICENSE
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-bases
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-bases
+  content_hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-bases/SKILL.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-bases
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-bases
+  content_hash: sha256:7a1659e2c00e7b74c8767002213dd977967ddd30dd15a7f33b693e783a4546e9
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-bases/references/FUNCTIONS_REFERENCE.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-bases
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-bases
+  content_hash: sha256:208fd63aead9bca1975626fea52605e6ab9434dc0529d923feb36b18b8877d3b
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-cli
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-cli
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-cli
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-cli/LICENSE
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-cli
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-cli
+  content_hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-cli/SKILL.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-cli
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-cli
+  content_hash: sha256:28f66289b1cf1d245807766d4dafb6f5f76eadc986fe4a7f224da51f50aa7524
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-headless
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-headless
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-headless
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-headless/LICENSE
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-headless
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-headless
+  content_hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-headless/SKILL.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-headless
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-headless
+  content_hash: sha256:8baf2318c12a085e260684ccb4f95012d7d8217f677188f58b1de22f31db4754
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-markdown
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-markdown/LICENSE
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  content_hash: sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-markdown/SKILL.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  content_hash: sha256:f1c4ff5257d3f9743af797d755cabeef129f553704d5ff67ebf1239f9569f081
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-markdown/references/CALLOUTS.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  content_hash: sha256:9912ec2e3f8711f65b8ceb82cc19cbffc5e6f8ccf2ab627e18926c522c383d8b
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-markdown/references/EMBEDS.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  content_hash: sha256:63b6205507e28fb58cf200bc348a2b139e50ae739743e2e6316732148973cb7a
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/obsidian-markdown/references/PROPERTIES.md
+  runtime: null
+  scope: user
+  owners:
+  - obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  active_owner: obsidianmd/obsidian-skills/plugins/obsidian/skills/obsidian-markdown
+  content_hash: sha256:f2d01b096a1c981a675e86b6a8c46bab271b278497646d465467b8120043b87c
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/outlier-post-finder

@@ -9,7 +9,7 @@ Names use explicit skill selectors, then aliases, then the final path component.
 Source links use the declared ref and package path; selectors identify package exports,
 not inferred repository directories. See [APM management](apm.md) for deployment and updates.
 
-Declared skills: 107.
+Declared skills: 114.
 
 | Skill | Repository | Package path | Ref | Skill selector | Source |
 | --- | --- | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ Declared skills: 107.
 | `create-formal-verification-skill` | https://github.com/cursor/plugins | `pstack/skills/create-formal-verification-skill` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/create-formal-verification-skill) |
 | `create-verification-skill` | https://github.com/cursor/plugins | `pstack/skills/create-verification-skill` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/create-verification-skill) |
 | `creator-profile-teardown` | https://github.com/ScrapeCreators/social-media-research-skills | `skills/creator-profile-teardown` | `64ba7b4dea71e130d2712ffb6c1c1024b3b7c4b2` | — | [upstream](https://github.com/ScrapeCreators/social-media-research-skills/tree/64ba7b4dea71e130d2712ffb6c1c1024b3b7c4b2/skills/creator-profile-teardown) |
+| `defuddle` | https://github.com/obsidianmd/obsidian-skills | `plugins/obsidian/skills/defuddle` | `1.2.1` | — | [upstream](https://github.com/obsidianmd/obsidian-skills/tree/1.2.1/plugins/obsidian/skills/defuddle) |
 | `design-taste-frontend` | https://github.com/Leonxlnx/taste-skill | `skills/taste-skill` | `12af471f627f866411b4bd785b19646d3672784c` | — | [upstream](https://github.com/Leonxlnx/taste-skill/tree/12af471f627f866411b4bd785b19646d3672784c/skills/taste-skill) |
 | `diagnosing-bugs` | https://github.com/mattpocock/skills | `skills/engineering/diagnosing-bugs` | `v1.3.2` | — | [upstream](https://github.com/mattpocock/skills/tree/v1.3.2/skills/engineering/diagnosing-bugs) |
 | `documentation` | https://github.com/anthropics/knowledge-work-plugins | `engineering/skills/documentation` | `bdf7160f2b33598fb0cb3860027e033cbaec7ce6` | — | [upstream](https://github.com/anthropics/knowledge-work-plugins/tree/bdf7160f2b33598fb0cb3860027e033cbaec7ce6/engineering/skills/documentation) |
@@ -50,8 +51,10 @@ Declared skills: 107.
 | `inspiration-scouting` | https://github.com/Owl-Listener/designpowers | `skills/inspiration-scouting` | `cb00757da9d554591fa78d27aa1854d60a05c4f7` | — | [upstream](https://github.com/Owl-Listener/designpowers/tree/cb00757da9d554591fa78d27aa1854d60a05c4f7/skills/inspiration-scouting) |
 | `interrogate` | https://github.com/cursor/plugins | `pstack/skills/interrogate` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/interrogate) |
 | `jira-cloud-formatting` | local | `./skills/jira-cloud-formatting` | `—` | — | [local](../skills/jira-cloud-formatting) |
+| `json-canvas` | https://github.com/obsidianmd/obsidian-skills | `plugins/obsidian/skills/json-canvas` | `1.2.1` | — | [upstream](https://github.com/obsidianmd/obsidian-skills/tree/1.2.1/plugins/obsidian/skills/json-canvas) |
 | `ketchup` | https://github.com/cursor/plugins | `pstack/skills/ketchup` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/ketchup) |
 | `ketchup-video` | https://github.com/cursor/plugins | `pstack/skills/ketchup-video` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/ketchup-video) |
+| `knap` | https://github.com/obsidianmd/obsidian-skills | `plugins/obsidian/skills/knap` | `1.2.1` | — | [upstream](https://github.com/obsidianmd/obsidian-skills/tree/1.2.1/plugins/obsidian/skills/knap) |
 | `kordoc` | https://github.com/chrisryugj/kordoc | `plugins/kordoc/skills/kordoc` | `a3e7d7d85e58539507436f51ca7c38156eb15e43` | — | [upstream](https://github.com/chrisryugj/kordoc/tree/a3e7d7d85e58539507436f51ca7c38156eb15e43/plugins/kordoc/skills/kordoc) |
 | `maintain-formal-verification-skill` | https://github.com/cursor/plugins | `pstack/skills/maintain-formal-verification-skill` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/maintain-formal-verification-skill) |
 | `maintain-verification-skill` | https://github.com/cursor/plugins | `pstack/skills/maintain-verification-skill` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/maintain-verification-skill) |
@@ -59,6 +62,10 @@ Declared skills: 107.
 | `mysql` | https://github.com/planetscale/database-skills | `skills/mysql` | `73b20b7eb64716d8c7100c054f0677c0c6e77e30` | — | [upstream](https://github.com/planetscale/database-skills/tree/73b20b7eb64716d8c7100c054f0677c0c6e77e30/skills/mysql) |
 | `no-comments` | https://github.com/cursor/plugins | `pstack/skills/no-comments` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/no-comments) |
 | `notion-research-documentation` | https://github.com/openai/skills | `skills/.curated/notion-research-documentation` | `49f948faa9258a0c61caceaf225e179651397431` | — | [upstream](https://github.com/openai/skills/tree/49f948faa9258a0c61caceaf225e179651397431/skills/.curated/notion-research-documentation) |
+| `obsidian-bases` | https://github.com/obsidianmd/obsidian-skills | `plugins/obsidian/skills/obsidian-bases` | `1.2.1` | — | [upstream](https://github.com/obsidianmd/obsidian-skills/tree/1.2.1/plugins/obsidian/skills/obsidian-bases) |
+| `obsidian-cli` | https://github.com/obsidianmd/obsidian-skills | `plugins/obsidian/skills/obsidian-cli` | `1.2.1` | — | [upstream](https://github.com/obsidianmd/obsidian-skills/tree/1.2.1/plugins/obsidian/skills/obsidian-cli) |
+| `obsidian-headless` | https://github.com/obsidianmd/obsidian-skills | `plugins/obsidian/skills/obsidian-headless` | `1.2.1` | — | [upstream](https://github.com/obsidianmd/obsidian-skills/tree/1.2.1/plugins/obsidian/skills/obsidian-headless) |
+| `obsidian-markdown` | https://github.com/obsidianmd/obsidian-skills | `plugins/obsidian/skills/obsidian-markdown` | `1.2.1` | — | [upstream](https://github.com/obsidianmd/obsidian-skills/tree/1.2.1/plugins/obsidian/skills/obsidian-markdown) |
 | `outlier-post-finder` | https://github.com/ScrapeCreators/social-media-research-skills | `skills/outlier-post-finder` | `64ba7b4dea71e130d2712ffb6c1c1024b3b7c4b2` | — | [upstream](https://github.com/ScrapeCreators/social-media-research-skills/tree/64ba7b4dea71e130d2712ffb6c1c1024b3b7c4b2/skills/outlier-post-finder) |
 | `poteto-help` | https://github.com/cursor/plugins | `pstack/skills/poteto-help` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/poteto-help) |
 | `poteto-mode` | https://github.com/cursor/plugins | `pstack/skills/poteto-mode` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/poteto-mode) |
