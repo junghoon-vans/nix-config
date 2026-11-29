@@ -38,28 +38,41 @@ def check_deployment(repository, home, overrides=None):
     assert (home / ".apm/apm.lock.yaml").read_bytes() == (
         repository / "apm.lock.yaml"
     ).read_bytes(), "Install did not preserve the committed lock byte-for-byte"
-    receipts = list((home / ".apm/deployment-receipts").glob("*.json"))
-    assert receipts, "Global installation did not record deployment ownership"
-    assert any(
-        json.loads(path.read_text()).get("scope") == "user" for path in receipts
-    ), "Global installation did not record user-scope ownership"
-    authored_hashes = {}
+    receipts = [
+        json.loads(path.read_text())
+        for path in (home / ".apm/deployment-receipts").glob("*.json")
+    ]
+    owners = {
+        record["value"]: record["active_owner"]
+        for receipt in receipts
+        if receipt["scope"] == "user"
+        for record in receipt["records"]
+        if record["target"] == "agent-skills"
+    }
+    assert owners, "Global installation did not record user-scope ownership"
+    check_authored_skills(repository, home, source, owners)
+
+
+def check_authored_skills(repository, home, lock, owners):
+    expected_files = set()
+    hashes = lock["local_deployed_file_hashes"]
     for directory in (repository / "skills").iterdir():
         if not (directory / "SKILL.md").is_file():
             continue
         for path in directory.rglob("*"):
             if path.is_file():
-                deployed = home / ".agents/skills" / directory.name / path.relative_to(directory)
-                content = path.read_bytes()
-                assert deployed.read_bytes() == content, (
-                    f"Authored skill asset was not deployed by APM: {deployed}"
-                )
-                authored_hashes[deployed.relative_to(home).as_posix()] = (
-                    "sha256:" + hashlib.sha256(content).hexdigest()
-                )
-    assert source.get("local_deployed_file_hashes", {}) == authored_hashes, (
-        "Lock does not attest every authored skill asset"
-    )
+                relative = (
+                    Path(".agents/skills") / directory.name / path.relative_to(directory)
+                ).as_posix()
+                expected_files.add(relative)
+                deployed = home / relative
+                assert deployed.is_file(), f"Missing authored skill asset: {relative}"
+                content = deployed.read_bytes()
+                assert content == path.read_bytes(), f"Authored skill changed: {relative}"
+                actual = "sha256:" + hashlib.sha256(content).hexdigest()
+                assert hashes.get(relative) == actual, f"Missing or incorrect locked hash: {relative}"
+                assert owners.get(relative) == ".", f"Wrong APM root package owner: {relative}"
+    assert hashes.keys() == expected_files, "Root package lock and authored skill files differ"
 
 
 def simulate_remount(home):
@@ -218,8 +231,9 @@ def main():
     check_rejected_inputs(repository, home, apm, environment)
     check_project_scope(repository, home, apm, environment)
     assert not (home / ".agents/skills/officecli").exists(), "Common setup deployed a host-only skill"
-    print("Global frozen deployment verified: tracked lock, authored skill, repeat install, "
-          f"remount recovery, {edit_policy}, invalid bindings and inputs refused, project scope isolated.")
+    print("Global frozen deployment verified: tracked lock, authored skill hashes and owners, "
+          f"repeat install, remount recovery, {edit_policy}, invalid bindings and inputs refused, "
+          "project scope isolated.")
 
 
 if __name__ == "__main__":

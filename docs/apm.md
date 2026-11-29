@@ -18,10 +18,11 @@ in an isolated HOME. Missing locks, manifest drift and changed authored content 
 machine's inputs, receipts or skills are touched.
 
 After validation, it copies those inputs to `~/.apm/` and replays the same frozen install.
-APM deploys `~/.apm/skills/` as user-scope authored content rather than as relative-path dependencies.
-Existing deployment receipts and the skill directory stay in place. APM materializes both authored
-and external skills into `~/.agents/skills/`. The committed lock remains byte-for-byte unchanged;
-a pre-existing machine lock does not override its dependency resolutions.
+APM deploys `~/.apm/skills/` as the implicit user-scope root package (`.`), not as relative-path
+dependencies. The lock records the authored file hashes under that owner. Existing deployment
+receipts and the skill directory stay in place. APM materializes authored and external skills
+into `~/.agents/skills/`. The committed lock remains byte-for-byte unchanged; a pre-existing
+machine lock does not override its dependency resolutions.
 
 The lock is a portable resolution/deployment description, not machine ownership evidence.
 The pinned APM release keeps user-scope ownership receipts under `~/.apm/deployment-receipts/`, bound to the
@@ -76,9 +77,9 @@ wizard on the user's behalf or register its optional MCP server automatically. T
 review is not an audit of the npm executable or proof of document privacy at runtime.
 
 `skills/humanize-korean/` is an authored, runtime-independent companion to the unchanged upstream
-`humanizer`. APM manages both; the local path and content hash keep this adaptation from being
-overwritten by a remote skill update. Its source credit pins the reviewed im-not-ai commit,
-and its LICENSE retains the original MIT notice. Only Korean editing guidance is adapted:
+`humanizer`. APM deploys it from the root package and checks its authored files against the
+lock. Its source credit pins the reviewed im-not-ai commit, and its LICENSE retains the
+original MIT notice. Only Korean editing guidance is adapted:
 meaning, terminology, numbers, links, modality, speech level and genre take precedence over
 stylistic simplification. No upstream agents, scripts, model routing, detection scores or
 persistent work directories are included. It needs no tools or additional model calls.
@@ -87,6 +88,56 @@ Manual source review covered the upstream skill instructions, referenced Korean 
 licenses and kordoc package metadata. SkillSpector was unavailable; no scanner was installed.
 The Korean companion has no execution surface; kordoc remains a download-and-execute
 supply-chain boundary when the user later invokes npx.
+
+### Official pstack skills
+
+`apm.yml` pins the official [`cursor/plugins` pstack package](https://github.com/cursor/plugins/tree/main/pstack)
+and selects its core skill directories individually. `make-bot-ui` is the only core exclusion:
+it depends on Cursor Automations routines, their webhooks and Cursor's secret-request UI.
+The separate Benny automations, plugin registration, and plugin-root agent definitions are not
+installed. The root plugin cannot be installed for `agent-skills` with the pinned APM CLI.
+APM carries the upstream MIT notice into every selected pstack skill as `LICENSE`.
+
+On upgrade, setup checks legacy skill files against local APM receipts, then asks APM to
+uninstall the old TDD provider, the old APM-managed UI `unslop`, and the mirrored principles
+before replacing the machine lock. An edited managed file must be resolved before retrying;
+setup does not force or adopt another provider's files. The two previously official skills
+update in place.
+
+Home Manager installs the pinned heydamir UI skill as `/skill:unslop-ui` through
+[`modules/omp.nix`](../modules/omp.nix). OMP reads the skill's frontmatter name; an APM alias
+only renames its directory. `/skill:unslop` remains the APM-managed pstack prose editor.
+
+The official `poteto-mode` Subagents and `swarm` Fan out sections assume Cursor's Task schema.
+The [OMP rules](../home/.omp/agent/RULES.md) map those steps and optional integrations to local
+tools without editing upstream skills. `setup-pstack` is retained for reference; its model-rule
+writer is not used in OMP. The official Claude Code adapter and help guide are available under
+`pstack/docs/` at the manifest pin. Installation changes no approvals, browsers, or model routing.
+
+When refreshing this pin, check the complete manifest against a checkout of the official
+repository, not against the previous inventory:
+
+```sh
+python3 - "$CURSOR_PLUGINS_CHECKOUT" <<'PY'
+import subprocess
+import sys
+from pathlib import Path
+import yaml
+
+deps = yaml.safe_load(Path("apm.yml").read_text())["dependencies"]["apm"]
+selected = [d for d in deps if d.get("path", "").startswith("pstack/skills/")]
+tree = subprocess.check_output(
+    ["git", "-C", sys.argv[1], "ls-tree", "-r", "--name-only", selected[0]["ref"], "pstack/skills"],
+    text=True,
+)
+official = {str(p.parent) for p in map(Path, tree.splitlines()) if p.match("pstack/skills/*/SKILL.md")}
+assert {d["path"] for d in selected} == official - {"pstack/skills/make-bot-ui"}
+assert len(selected) == len(official) - 1
+assert {(d["git"], d["ref"]) for d in selected} == {
+    ("https://github.com/cursor/plugins.git", selected[0]["ref"])
+}
+PY
+```
 
 ## Isolated validation
 

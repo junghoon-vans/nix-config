@@ -10,6 +10,19 @@ let
   ompRelease = (builtins.fromJSON (builtins.readFile ../release-pins.json)).omp;
   user = config.system.primaryUser;
   egoSkill = "${config.workstation.ego.package}/share/ego-browser";
+  unslopUiSource = pkgs.fetchFromGitHub {
+    owner = "heydamir";
+    repo = "unslop";
+    rev = "4652254daff586ff4739849395a127b56f7f8cc7";
+    hash = "sha256-Hbh7CzRwkAbSg518C4R+e0bue675t6d842sT3IdlqhU=";
+  };
+  # APM aliases rename directories only; OMP discovers the frontmatter name.
+  unslopUiSkill = pkgs.runCommand "omp-unslop-ui-skill" { } ''
+    cp -R ${unslopUiSource}/skills/unslop "$out"
+    chmod u+w "$out" "$out/SKILL.md"
+    cp ${unslopUiSource}/LICENSE "$out/LICENSE"
+    substituteInPlace "$out/SKILL.md" --replace-fail $'name: unslop\n' $'name: unslop-ui\n'
+  '';
   omp = pkgs.stdenvNoCC.mkDerivation {
     pname = "omp";
     inherit (ompRelease) version;
@@ -41,6 +54,7 @@ in
     environment.systemPackages = [ cfg.package ];
     home-manager.users.${user}.home.file = {
       ".omp/agent/skills/ego-browser".source = egoSkill;
+      ".omp/agent/skills/unslop-ui".source = unslopUiSkill;
       ".omp/agent/mcp.json".source = ../home/.omp/agent/mcp.json;
     };
   };

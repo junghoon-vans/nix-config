@@ -52,8 +52,36 @@ HOME="$staging" APM_HOME="$staging/.apm" \
 # Receipts remain machine-local: the committed lock is not ownership evidence.
 python3 -B "$(dirname "${BASH_SOURCE[0]}")/refresh-receipt-device.py"
 
-# Use the common source and receipt directory, including for the legacy uninstall.
+# Use the common source and receipt directory for all legacy uninstalls.
 export APM_HOME="$HOME/.apm"
+
+# APM can update a ref in place, but will not overwrite another provider's files.
+# Retire only the superseded declarations using their old lock and local receipts.
+legacy_pstack=()
+for package in \
+  heydamir/unslop/skills/unslop \
+  mattpocock/skills/skills/engineering/tdd \
+  backnotprop/pstack/skills/principle-boundary-discipline \
+  backnotprop/pstack/skills/principle-encode-lessons-in-structure \
+  backnotprop/pstack/skills/principle-fix-root-causes \
+  backnotprop/pstack/skills/principle-foundational-thinking \
+  backnotprop/pstack/skills/principle-make-operations-idempotent \
+  backnotprop/pstack/skills/principle-migrate-callers-then-delete-legacy-apis \
+  backnotprop/pstack/skills/principle-minimize-reader-load \
+  backnotprop/pstack/skills/principle-model-the-domain \
+  backnotprop/pstack/skills/principle-sequence-verifiable-units \
+  backnotprop/pstack/skills/principle-subtract-before-you-add \
+  backnotprop/pstack/skills/principle-test-behavior-not-implementation; do
+  if [[ -d "$HOME/.apm/apm_modules/$package" ]]; then
+    legacy_pstack+=("$package")
+  fi
+done
+if [[ -n "${legacy_pstack[*]:-}" ]]; then
+  # APM uninstall may remove unchanged siblings before refusing an edited file.
+  # Verify the old deployment first, before it has a chance to remove anything.
+  python3 -B "$(dirname "${BASH_SOURCE[0]}")/check-legacy-skill-files.py" "${legacy_pstack[@]}"
+  "$apm" uninstall --global "${legacy_pstack[@]}"
+fi
 
 # Retire the legacy external skill while APM still has its old ownership ledger.
 if [[ -d "$HOME/.apm/apm_modules/netresearch/jira-skill/skills/jira-syntax" ]]; then
