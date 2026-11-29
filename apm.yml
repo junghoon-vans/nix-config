@@ -8,7 +8,7 @@ includes: []
 
 executables:
   allow:
-    github.com/tt-a1i/archify/archify#58ab0b98d2d0def8e49dced705c7b566936723ec:
+    tt-a1i/archify/archify#58ab0b98d2d0def8e49dced705c7b566936723ec:
       bin: true
 
 dependencies:
@@ -70,7 +70,6 @@ dependencies:
     - git: https://github.com/slackapi/slack-skills-plugin.git
       path: skills/slack-messaging
       ref: ad6be88096678812c448b0279390b4d25bce0164
-    - path: ./skills/jira-cloud-formatting
     - git: https://github.com/openai/skills.git
       path: skills/.curated/security-best-practices
       ref: 49f948faa9258a0c61caceaf225e179651397431
@@ -126,11 +125,6 @@ dependencies:
     - git: https://github.com/chrisryugj/kordoc.git
       path: plugins/kordoc/skills/kordoc
       ref: a3e7d7d85e58539507436f51ca7c38156eb15e43
-    - path: ./skills/humanize-korean
-    # APM identifies the plugin root as Copilot-only; a direct skill subpath
-    # omits its sibling MIT LICENSE, so vendor only the selected skill and license.
-    # Unchanged from https://github.com/Ataraxy-Labs/sem/tree/04f6990ca0c58fd01e9b78a48fee387596edc983/integrations/agent-plugin.
-    - path: ./skills/sem-code-review
     - git: https://github.com/vercel-labs/agent-desktop.git
       path: skills/agent-desktop
       ref: v1.3.1

@@ -236,29 +236,20 @@ class LocalDependencyTests(unittest.TestCase):
                     scan_skills._assert_manifest_lock_consistent(manifest, lock, "head")
 
     def test_changed_local_skill_source_is_selected_without_lock_changes(self):
-        manifest = {"dependencies": {"apm": [{"path": "./skills/jira-cloud-formatting"}]}}
-        lock = {"dependencies": [{
-            "repo_url": "_local/jira-cloud-formatting",
-            "name": "jira-cloud-formatting",
-            "version": "unknown",
-            "package_type": "claude_skill",
-            "source": "local",
-            "local_path": "./skills/jira-cloud-formatting",
-        }]}
-        manifest_yaml = """dependencies:
-  apm:
-    - path: ./skills/jira-cloud-formatting
-"""
-        lock_yaml = """dependencies:
-  - repo_url: _local/jira-cloud-formatting
-    name: jira-cloud-formatting
-    version: unknown
-    package_type: claude_skill
-    source: local
-    local_path: ./skills/jira-cloud-formatting
+        manifest = {"dependencies": {"apm": []}}
+        lock = {"dependencies": [], "local_deployed_file_hashes": {
+            ".agents/skills/jira-cloud-formatting/SKILL.md": "sha256:" + "1" * 64,
+        }}
+        manifest_yaml = "dependencies: {apm: []}\n"
+        lock_yaml = """dependencies: []
+local_deployed_file_hashes:
+  .agents/skills/jira-cloud-formatting/SKILL.md: sha256:1111111111111111111111111111111111111111111111111111111111111111
 """
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            skill = root / "skills/jira-cloud-formatting/SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text("Authored skill.", encoding="utf-8")
             (root / "apm.yml").write_text(manifest_yaml, encoding="utf-8")
             (root / "apm.lock.yaml").write_text(lock_yaml, encoding="utf-8")
             with (
