@@ -43,16 +43,23 @@ def check_deployment(repository, home, overrides=None):
     assert any(
         json.loads(path.read_text()).get("scope") == "user" for path in receipts
     ), "Global installation did not record user-scope ownership"
-    for dependency in source["dependencies"]:
-        if dependency.get("source") != "local":
+    authored_hashes = {}
+    for directory in (repository / "skills").iterdir():
+        if not (directory / "SKILL.md").is_file():
             continue
-        directory = repository / dependency["local_path"]
         for path in directory.rglob("*"):
             if path.is_file():
-                deployed = home / ".agents/skills" / dependency["name"] / path.relative_to(directory)
-                assert deployed.read_bytes() == path.read_bytes(), (
+                deployed = home / ".agents/skills" / directory.name / path.relative_to(directory)
+                content = path.read_bytes()
+                assert deployed.read_bytes() == content, (
                     f"Authored skill asset was not deployed by APM: {deployed}"
                 )
+                authored_hashes[deployed.relative_to(home).as_posix()] = (
+                    "sha256:" + hashlib.sha256(content).hexdigest()
+                )
+    assert source.get("local_deployed_file_hashes", {}) == authored_hashes, (
+        "Lock does not attest every authored skill asset"
+    )
 
 
 def simulate_remount(home):

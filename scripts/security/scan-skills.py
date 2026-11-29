@@ -753,6 +753,13 @@ def _make_plan(base_ref: str, root: Path) -> dict[str, Any]:
         entry for entry in _manifest_dependencies(head_manifest)
         if entry.get("source") == "local"
     ]
+    # APM now discovers staged authored skills as user-scope content. These
+    # no longer appear as dependency rows, but their Git sources still need scanning.
+    declared_local_paths = {entry["virtual_path"] for entry in local_manifest_rows}
+    for skill in sorted((root / "skills").glob("*/SKILL.md")):
+        path = skill.relative_to(root).parent.as_posix()
+        if path not in declared_local_paths:
+            local_manifest_rows.append({"name": skill.parent.name, "virtual_path": path})
     selected_local_names = {
         entry["name"] for entry in selected if entry.get("source") == "local"
     }
@@ -808,7 +815,10 @@ def _make_plan(base_ref: str, root: Path) -> dict[str, Any]:
             raise ScanError(f"unsafe selected local dependency {name!r}: {error}") from error
         changes.append({
             "name": name,
-            "change": "added" if name not in old_by_name else "changed",
+            "change": "changed" if (
+                name in old_by_name
+                or f".agents/skills/{name}/SKILL.md" in base_lock.get("local_deployed_file_hashes", {})
+            ) else "added",
             "repo_url": _LOCAL_REPOSITORY,
             "materialization_repo_url": None,
             "resolved_commit": head_commit.lower(),

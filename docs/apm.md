@@ -6,23 +6,22 @@ the common machine inputs and installation procedure:
 
 | Concern | Source |
 | --- | --- |
-| Skill declarations | `apm.yml` |
+| External skill declarations and authored payloads | `apm.yml`, `skills/` |
 | Locked revisions and hashes | `apm.lock.yaml` |
 | Pinned CLI package | `release-pins.json`, `packages/apm.nix` |
 | Installation | `scripts/apm/setup-apm.sh` |
 
 `make bootstrap` and `make switch` invoke `scripts/apm/setup-apm.sh` after activation. The script
 uses the absolute Nix-managed APM executable pinned in `release-pins.json`, not a shell-resolved CLI.
-It first stages `apm.yml`, `apm.lock.yaml`, and `skills/` together and runs
-`apm install --global --target agent-skills --only apm --trust-bin --frozen --dry-run` with an
-isolated staging HOME. Missing locks, manifest drift and changed local dependency content fail
-before the machine's inputs, receipts or skills are touched.
+It stages `apm.yml`, `apm.lock.yaml`, and `skills/` together and replays the complete frozen install
+in an isolated HOME. Missing locks, manifest drift and changed authored content fail before the
+machine's inputs, receipts or skills are touched.
 
-After validation, the script copies those inputs to `~/.apm/` and executes the same frozen install
-without `--dry-run`. APM resolves relative local paths from `~/.apm/apm.yml`; copying the complete
-`skills/` tree preserves those paths and the tracked content hash. Both external and authored
-skills are materialized by APM into `~/.agents/skills/`. The committed lock remains byte-for-byte
-unchanged; a pre-existing machine lock does not override its dependency resolutions.
+After validation, it copies those inputs to `~/.apm/` and replays the same frozen install.
+APM deploys `~/.apm/skills/` as user-scope authored content rather than as relative-path dependencies.
+Existing deployment receipts and the skill directory stay in place. APM materializes both authored
+and external skills into `~/.agents/skills/`. The committed lock remains byte-for-byte unchanged;
+a pre-existing machine lock does not override its dependency resolutions.
 
 The lock is a portable resolution/deployment description, not machine ownership evidence.
 The pinned APM release keeps user-scope ownership receipts under `~/.apm/deployment-receipts/`, bound to the
@@ -103,11 +102,11 @@ It does not activate Nix, install into the real HOME, or prove OfficeCLI host co
 
 ## Skill inventory
 
-The [generated skill inventory](skills.md) lists every skill declared in `apm.yml`, including
-aliases, package paths, explicit selectors, pinned refs, and upstream source links. It does not
-include machine-local skills or claim that declared skills are currently installed.
+The [generated skill inventory](skills.md) lists the external dependencies in `apm.yml` and
+the authored skills under `skills/`. It does not include machine-local skills or claim that
+declared skills are currently installed.
 
-After editing `apm.yml`, run:
+After editing `apm.yml` or changing the authored skill inventory, run:
 
 ```sh
 python3 -m pip install -r scripts/security/requirements.txt
@@ -116,9 +115,9 @@ make skills-check
 ```
 
 The generator reuses the pinned PyYAML dependency used by skill inspection. It reads only the
-manifest: no APM installation, upstream fetch, or workstation activation is needed. PR validation
-rejects stale output, and the daily tagged-skill updater includes regenerated documentation in
-its update PR.
+manifest and authored skill directory names: no APM installation, upstream fetch, or workstation
+activation is needed. PR validation rejects stale output, and the tagged-skill updater includes
+the regenerated inventory in its update PR.
 
 ## Updating skills
 

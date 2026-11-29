@@ -45,11 +45,15 @@ mkdir -p "$staging/.apm/skills"
 cp -R "$repository_root/skills/." "$staging/.apm/skills/"
 cp "$manifest" "$staging/.apm/apm.yml"
 cp "$lockfile" "$staging/.apm/apm.lock.yaml"
-HOME="$staging" "$apm" install --global --target agent-skills --only apm --trust-bin --frozen --dry-run
+HOME="$staging" APM_HOME="$staging/.apm" \
+  "$apm" install --global --target agent-skills --only apm --trust-bin --frozen
 
 # APM 0.35 binds receipts to st_dev, which can change across macOS mounts.
 # Receipts remain machine-local: the committed lock is not ownership evidence.
 python3 -B "$(dirname "${BASH_SOURCE[0]}")/refresh-receipt-device.py"
+
+# Use the common source and receipt directory, including for the legacy uninstall.
+export APM_HOME="$HOME/.apm"
 
 # Retire the legacy external skill while APM still has its old ownership ledger.
 if [[ -d "$HOME/.apm/apm_modules/netresearch/jira-skill/skills/jira-syntax" ]]; then
