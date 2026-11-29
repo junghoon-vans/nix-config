@@ -8,6 +8,28 @@
 let
   cfg = config.workstation.omp;
   ompRelease = (builtins.fromJSON (builtins.readFile ../release-pins.json)).omp;
+  wikiRelease = (builtins.fromJSON (builtins.readFile ../release-pins.json)).obsidian-wiki;
+  wiki = pkgs.python313.pkgs.buildPythonApplication {
+    pname = "obsidian-wiki";
+    inherit (wikiRelease) version;
+    format = "wheel";
+    src = pkgs.fetchurl {
+      url = "https://files.pythonhosted.org/packages/py3/o/obsidian-wiki/obsidian_wiki-${wikiRelease.version}-py3-none-any.whl";
+      inherit (wikiRelease) hash;
+    };
+    makeWrapperArgs = [
+      "--set"
+      "OBSIDIAN_WIKI_NO_UPDATE_CHECK"
+      "1"
+    ];
+    meta = {
+      description = "CLI for an agent-maintained Obsidian knowledge wiki";
+      homepage = "https://github.com/Ar9av/obsidian-wiki";
+      license = lib.licenses.mit;
+      mainProgram = "obsidian-wiki";
+    };
+  };
+  wikiSkills = "${wiki}/${pkgs.python313.sitePackages}/obsidian_wiki/_data/skills";
   user = config.system.primaryUser;
   egoSkill = "${config.workstation.ego.package}/share/ego-browser";
   unslopUiSource = pkgs.fetchFromGitHub {
@@ -51,10 +73,16 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ cfg.package ];
+    environment.systemPackages = [
+      cfg.package
+      wiki
+    ];
     home-manager.users.${user}.home.file = {
       ".omp/agent/skills/ego-browser".source = egoSkill;
       ".omp/agent/skills/unslop-ui".source = unslopUiSkill;
+      ".omp/agent/skills/llm-wiki".source = "${wikiSkills}/llm-wiki";
+      ".omp/agent/skills/wiki-capture".source = "${wikiSkills}/wiki-capture";
+      ".omp/agent/skills/wiki-query".source = "${wikiSkills}/wiki-query";
       ".omp/agent/mcp.json".source = ../home/.omp/agent/mcp.json;
     };
   };
