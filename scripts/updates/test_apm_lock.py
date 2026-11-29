@@ -34,13 +34,11 @@ class APMReleaseLockTests(unittest.TestCase):
             "source": "local",
             "local_path": "./skills/local-skill",
             "content_hash": "sha256:local-attestation",
-            "deployed_file_hashes": {
-                ".agents/skills/local-skill/SKILL.md": "sha256:local-attestation"
-            },
         }
         self.local_row = {
             "value": ".agents/skills/local-skill/SKILL.md",
-            "owners": ["./skills/local-skill"],
+            "owners": ["."],
+            "active_owner": ".",
             "content_hash": "sha256:local-attestation",
         }
         self.remote_row = {
@@ -53,6 +51,10 @@ class APMReleaseLockTests(unittest.TestCase):
             "apm_version": "0.35.1",
             "dependencies": [self.remote.copy(), self.local.copy()],
             "deployments": [self.remote_row.copy(), self.local_row.copy()],
+            "local_deployed_files": [self.local_row["value"]],
+            "local_deployed_file_hashes": {
+                self.local_row["value"]: self.local_row["content_hash"],
+            },
         }
         self.write_lock(self.original_lock)
 
@@ -97,13 +99,19 @@ class APMReleaseLockTests(unittest.TestCase):
                     ".agents/skills/remote-skill/LICENSE"
                 ] = "sha256:new-license"
                 lock["dependencies"][1]["content_hash"] = "sha256:changed-local"
-                lock["dependencies"][1]["deployed_file_hashes"][
-                    ".agents/skills/local-skill/SKILL.md"
-                ] = "sha256:changed-local"
+                lock["dependencies"][1]["deployed_file_hashes"] = {
+                    self.local_row["value"]: "sha256:changed-local",
+                }
                 lock["deployments"] = [
                     self.remote_row | {"content_hash": "sha256:new-remote"},
-                    self.local_row | {"content_hash": "sha256:changed-local"},
+                    self.local_row | {
+                        "owners": [self.local["local_path"]],
+                        "active_owner": self.local["local_path"],
+                        "content_hash": "sha256:changed-local",
+                    },
                 ]
+                lock.pop("local_deployed_files")
+                lock.pop("local_deployed_file_hashes")
             lock_path.write_text(yaml.safe_dump(lock, sort_keys=False))
             return SimpleNamespace(returncode=0)
 
@@ -138,6 +146,10 @@ class APMReleaseLockTests(unittest.TestCase):
         )
         self.assertEqual(local, self.local)
         self.assertIn(self.local_row, lock["deployments"])
+        self.assertEqual(lock["local_deployed_files"], self.original_lock["local_deployed_files"])
+        self.assertEqual(
+            lock["local_deployed_file_hashes"], self.original_lock["local_deployed_file_hashes"]
+        )
         self.assertIn(
             self.remote_row | {"content_hash": "sha256:new-remote"},
             lock["deployments"],
@@ -161,7 +173,14 @@ class APMReleaseLockTests(unittest.TestCase):
         self.assertEqual(lock["dependencies"][0]["resolved_commit"], "b" * 40)
         self.assertEqual(lock["dependencies"][0]["exec_status"], {"approved": True})
         self.assertEqual(lock["dependencies"][1], self.local)
-        self.assertIn(self.local_row, lock["deployments"])
+        self.assertEqual(lock["local_deployed_files"], self.original_lock["local_deployed_files"])
+        self.assertEqual(
+            lock["local_deployed_file_hashes"], self.original_lock["local_deployed_file_hashes"]
+        )
+        self.assertEqual(
+            [row for row in lock["deployments"] if row["value"] == self.local_row["value"]],
+            [self.local_row],
+        )
 
     def test_cli_only_refresh_refuses_dependency_commit_drift_without_publishing(self):
         before = (self.root / "apm.lock.yaml").read_bytes()

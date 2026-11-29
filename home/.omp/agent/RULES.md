@@ -20,3 +20,24 @@ Use Ego Lite for browser work: public research that needs a browser, logged-in d
 - For headless document rendering through the installed Brave app, such as OfficeCLI PPT screenshots and PDF export, use temporary profiles isolated from user browser profiles; do not install Chrome, Chromium, or a separate headless browser.
 
 Apply this routing policy to delegated browser work as well.
+
+# Official pstack in OMP
+
+When following an installed pstack skill, load sibling skills through `skill://`. Read its
+local playbooks, worker brief, and references next to its `SKILL.md`; plugin-root docs and
+agent briefs live at the pstack revision in `apm.yml`, not at the upstream `main` links.
+
+- Map `Task` to OMP `task`, read-only to `scout`, cloud isolation to approved local
+  worktrees, `AskQuestion` to `ask`, and task lists to `todo`. Use existing OMP model
+  routing, not Cursor slugs or `.mdc` rules. If the required fan-out or model diversity
+  is unavailable, proceed sequentially where equivalent and report what did not run.
+  `setup-pstack` documents Cursor/Claude Code settings; do not run its model writer in OMP.
+- Map `/create-skill` to the local `skill-creator` workflow, `.cursor/skills/` to the
+  matching `.agents/skills/` scope for approved authored skills, and transcript lookup
+  to OMP session history scoped to the authorized workspace. Do not edit APM payloads.
+- Use existing review, GitHub, and real-surface verification tools instead of Cursor Team
+  Kit. Use bounded CI/event watches when authorized; skip Cursor-only Automations,
+  built-in `/loop`, cloud sessions and Bugbot startup when no supported equivalent exists.
+- Pstack instructions do not confer permission to delegate, incur model spend, keep work
+  running, clean up files or worktrees, push, merge, deploy, or communicate externally.
+  Follow the current task's approvals, model settings and browser policy.

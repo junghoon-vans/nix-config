@@ -34,9 +34,6 @@ dependencies:
       path: skills/taste-skill
       ref: 12af471f627f866411b4bd785b19646d3672784c
       alias: design-taste-frontend
-    - git: https://github.com/heydamir/unslop.git
-      path: skills/unslop
-      ref: 4652254daff586ff4739849395a127b56f7f8cc7
     - git: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git
       path: .claude/skills/ui-ux-pro-max
       ref: 823b0a14d3539b5d78c0efb614426a4fab5983ec
@@ -49,47 +46,183 @@ dependencies:
     - git: https://github.com/JetBrains/go-modern-guidelines.git
       path: plugin/skills/use-modern-go
       ref: v0.1.1
-    # Import standalone skill directories only, not the pstack plugin or automations.
-    # Existing owners of type-system discipline, TypeScript, TDD, and unslop stay.
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-boundary-discipline
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-encode-lessons-in-structure
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-fix-root-causes
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-foundational-thinking
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-make-operations-idempotent
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-migrate-callers-then-delete-legacy-apis
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-minimize-reader-load
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-model-the-domain
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-sequence-verifiable-units
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-subtract-before-you-add
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
-    - git: https://github.com/backnotprop/pstack.git
-      path: skills/principle-test-behavior-not-implementation
-      ref: c81f1bf680803f9e3f0cade6adb62593f43fb61f
+    # Official pstack core skills. Keep this list equal to upstream skills/*/SKILL.md
+    # minus make-bot-ui (requires Cursor Automations and its secret-request UI).
+    # Import no plugin registration or Benny automations.
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/architect
+      ref: &pstack b7b93c36be9bcc36a74db438e0fd385d660bc559
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/arena
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/automate-me
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/benchmark-checklist
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/blast-radius
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/bro
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/correct
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/create-formal-verification-skill
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/create-verification-skill
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/figure-it-out
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/how
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/in-your-own-words
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/interrogate
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/ketchup
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/ketchup-video
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/maintain-formal-verification-skill
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/maintain-verification-skill
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/no-comments
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/poteto-help
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/poteto-mode
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-attack-the-premise
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-boundary-discipline
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-build-the-lever
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-encode-lessons-in-structure
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-exhaust-the-design-space
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-experience-first
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-explain-the-number
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-fix-root-causes
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-foundational-thinking
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-guard-the-context-window
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-laziness-protocol
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-make-operations-idempotent
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-migrate-callers-then-delete-legacy-apis
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-minimize-reader-load
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-model-the-domain
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-never-block-on-the-human
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-outcome-oriented-execution
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-prove-it-works
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-redesign-from-first-principles
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-separate-before-serializing-shared-state
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-sequence-verifiable-units
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-subtract-before-you-add
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/principle-test-behavior-not-implementation
+      ref: *pstack
     - git: https://github.com/cursor/plugins.git
       path: pstack/skills/principle-type-system-discipline
-      ref: c1c0a32802223f4be824112dd83d33ad29a8b26c
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/recall
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/reflect
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/reframe
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/setup-pstack
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/sharpen
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/show-me-your-work
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/statechart
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/swarm
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/tdd
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/teach
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/technical-writing
+      ref: *pstack
     - git: https://github.com/cursor/plugins.git
       path: pstack/skills/typescript-best-practices
-      ref: 93b00b89ef425a9c1bac0d0b317dfc49c930ac99
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/unslop
+      ref: *pstack
+    - git: https://github.com/cursor/plugins.git
+      path: pstack/skills/why
+      ref: *pstack
     - git: https://github.com/openai/skills.git
       path: skills/.curated/gh-fix-ci
       ref: 49f948faa9258a0c61caceaf225e179651397431
@@ -124,9 +257,6 @@ dependencies:
     - git: https://github.com/mattpocock/skills.git
       path: skills/engineering/diagnosing-bugs
       ref: v1.3.2
-    - git: https://github.com/mattpocock/skills.git
-      path: skills/engineering/tdd
-      ref: 49dd158d1076134a641b33efb035946536778336
     - git: https://github.com/trailofbits/skills.git
       path: plugins/property-based-testing/skills/property-based-testing
       ref: 470419e16f97e112d01fc32f4898aea1755015d9

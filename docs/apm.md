@@ -19,10 +19,11 @@ isolated staging HOME. Missing locks, manifest drift and changed local dependenc
 before the machine's inputs, receipts or skills are touched.
 
 After validation, the script copies those inputs to `~/.apm/` and executes the same frozen install
-without `--dry-run`. APM resolves relative local paths from `~/.apm/apm.yml`; copying the complete
-`skills/` tree preserves those paths and the tracked content hash. Both external and authored
-skills are materialized by APM into `~/.agents/skills/`. The committed lock remains byte-for-byte
-unchanged; a pre-existing machine lock does not override its dependency resolutions.
+without `--dry-run`. The relative local declarations pin the source bytes; APM does not install
+relative dependencies directly in user scope. Instead, APM integrates `~/.apm/skills/` as its
+implicit root package (`.`). The lock records authored file hashes under that owner, so a fresh
+global frozen run can materialize them. Both external and authored skills deploy to
+`~/.agents/skills/`; the committed lock remains unchanged and supersedes any machine resolutions.
 
 The lock is a portable resolution/deployment description, not machine ownership evidence.
 The pinned APM release keeps user-scope ownership receipts under `~/.apm/deployment-receipts/`, bound to the
@@ -89,6 +90,51 @@ licenses and kordoc package metadata. SkillSpector was unavailable; no scanner w
 The Korean companion has no execution surface; kordoc remains a download-and-execute
 supply-chain boundary when the user later invokes npx.
 
+### Official pstack skills
+
+`apm.yml` pins the official [`cursor/plugins` pstack package](https://github.com/cursor/plugins/tree/main/pstack)
+and selects its core skill directories individually. `make-bot-ui` is the only core exclusion:
+it depends on Cursor Automations routines, their webhooks and Cursor's secret-request UI.
+The separate Benny automations, plugin registration, and plugin-root agent definitions are not
+installed. The root plugin cannot be installed for `agent-skills` with the pinned APM CLI.
+APM carries the upstream MIT notice into every selected pstack skill as `LICENSE`.
+
+On upgrade, setup checks legacy skill files against local APM receipts, then asks APM to
+uninstall the superseded TDD, unslop, and mirrored principles before replacing the old
+machine lock. An edited managed file must be resolved before retrying; setup does not
+force or adopt another provider's files. The two previously official skills update in place.
+
+The official `poteto-mode` Subagents and `swarm` Fan out sections assume Cursor's Task schema.
+The [OMP rules](../home/.omp/agent/RULES.md) map those steps and optional integrations to local
+tools without editing upstream skills. `setup-pstack` is retained for reference; its model-rule
+writer is not used in OMP. The official Claude Code adapter and help guide are available under
+`pstack/docs/` at the manifest pin. Installation changes no approvals, browsers, or model routing.
+
+When refreshing this pin, check the complete manifest against a checkout of the official
+repository, not against the previous inventory:
+
+```sh
+python3 - "$CURSOR_PLUGINS_CHECKOUT" <<'PY'
+import subprocess
+import sys
+from pathlib import Path
+import yaml
+
+deps = yaml.safe_load(Path("apm.yml").read_text())["dependencies"]["apm"]
+selected = [d for d in deps if d.get("path", "").startswith("pstack/skills/")]
+tree = subprocess.check_output(
+    ["git", "-C", sys.argv[1], "ls-tree", "-r", "--name-only", selected[0]["ref"], "pstack/skills"],
+    text=True,
+)
+official = {str(p.parent) for p in map(Path, tree.splitlines()) if p.match("pstack/skills/*/SKILL.md")}
+assert {d["path"] for d in selected} == official - {"pstack/skills/make-bot-ui"}
+assert len(selected) == len(official) - 1
+assert {(d["git"], d["ref"]) for d in selected} == {
+    ("https://github.com/cursor/plugins.git", selected[0]["ref"])
+}
+PY
+```
+
 ## Isolated validation
 
 ```sh
@@ -126,6 +172,13 @@ Dependencies backed by upstream tags are checked daily by
 `.github/workflows/update-dependencies.yml`. The workflow updates `apm.yml`, regenerates
 `apm.lock.yaml`, and opens a review pull request. Repositories without usable tags remain pinned
 to reviewed commits and require a manual manifest and lockfile update.
+
+Dependency updates preserve the authored root-package ledger. When changing the authored
+skills themselves, refresh their dependency content hashes with `apm lock` and generate
+the root-package claims separately: put `skills/` under `.apm/skills/` in a scratch project
+with a minimal `apm.yml` and no dependencies, then run `apm install --target agent-skills
+--only apm` in project scope. Use its `.` deployment rows and `local_deployed_*` fields,
+not the deployment rows produced by installing relative dependencies in project scope.
 
 The shared [update workflow permissions](nix-toolchain.md#update-workflow-permissions) also
 apply to skill updates, including automatic validation without a workflow approval step.

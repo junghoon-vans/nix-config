@@ -100,9 +100,9 @@ def regenerate_lock(
         if not update_dependencies:
             _assert_same_dependencies(original, materialized)
 
-        # Preserve user-scope authored content and approval state from the
-        # committed lock. Tagged updates instead preserve state from lock-only
-        # resolution, which may include their intentionally changed refs.
+        # The isolated dependency install cannot regenerate the global root
+        # package's claims. Preserve its reviewed ledger, not the project
+        # install's claims for the relative local source declarations.
         preserved = resolved if update_dependencies else original
         prior = _dependencies(preserved)
         local_owners = {
@@ -110,6 +110,7 @@ def regenerate_lock(
             for dependency in preserved["dependencies"]
             if dependency.get("source") == "local"
         }
+        local_owners.add(".")
         for index, dependency in enumerate(materialized["dependencies"]):
             previous = prior[_identity(dependency)]
             if dependency.get("source") == "local":
@@ -120,11 +121,16 @@ def regenerate_lock(
                 dependency.pop("exec_status", None)
         materialized["deployments"] = [
             row for row in materialized.get("deployments", [])
-            if not local_owners.intersection(row.get("owners", []))
+            if local_owners.isdisjoint(row.get("owners", []))
         ] + [
-            row for row in preserved.get("deployments", [])
-            if local_owners.intersection(row.get("owners", []))
+            row for row in original.get("deployments", [])
+            if row.get("active_owner") == "."
         ]
+        for key in ("local_deployed_files", "local_deployed_file_hashes"):
+            if key in original:
+                materialized[key] = original[key]
+            else:
+                materialized.pop(key, None)
         (root / "apm.lock.yaml").write_text(
             yaml.safe_dump(materialized, sort_keys=False, allow_unicode=True)
         )
