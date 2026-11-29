@@ -24,14 +24,6 @@
     ],
     "agentProfiles": [
       {
-        "id": "agent_profile_mtrzieoe_hm7824jl2p4",
-        "name": "GPT-6.2 SOL · medium",
-        "provider": "omp",
-        "model": "openai-codex/gpt-6.2-sol",
-        "modeId": "full",
-        "thinkingOptionId": "medium"
-      },
-      {
         "id": "agent_profile_omp_poteto",
         "name": "Poteto · GPT-6.2 SOL · medium",
         "provider": "omp",
@@ -39,6 +31,14 @@
         "modeId": "full",
         "thinkingOptionId": "medium",
         "systemPrompt": "Read skill://poteto-mode before answering the first user message. Follow its instructions for this session."
+      },
+      {
+        "id": "agent_profile_mtrzieoe_hm7824jl2p4",
+        "name": "GPT-6.2 SOL · medium",
+        "provider": "omp",
+        "model": "openai-codex/gpt-6.2-sol",
+        "modeId": "full",
+        "thinkingOptionId": "medium"
       },
       {
         "id": "agent_profile_mtrzdrhx_u53wbn92zos",
