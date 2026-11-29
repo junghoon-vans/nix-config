@@ -9,7 +9,6 @@ let
   cfg = config.workstation.omp;
   ompRelease = (builtins.fromJSON (builtins.readFile ../release-pins.json)).omp;
   user = config.system.primaryUser;
-  egoSkill = "${config.workstation.ego.package}/share/ego-browser";
   unslopUiSource = pkgs.fetchFromGitHub {
     owner = "heydamir";
     repo = "unslop";
@@ -53,7 +52,6 @@ in
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
     home-manager.users.${user}.home.file = {
-      ".omp/agent/skills/ego-browser".source = egoSkill;
       ".omp/agent/skills/unslop-ui".source = unslopUiSkill;
       ".omp/agent/mcp.json".source = ../home/.omp/agent/mcp.json;
     };

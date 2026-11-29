@@ -9,7 +9,7 @@ Names use explicit skill selectors, then aliases, then the final path component.
 Source links use the declared ref and package path; selectors identify package exports,
 not inferred repository directories. See [APM management](apm.md) for deployment and updates.
 
-Declared skills: 107.
+Declared skills: 108.
 
 | Skill | Repository | Package path | Ref | Skill selector | Source |
 | --- | --- | --- | --- | --- | --- |
@@ -34,6 +34,7 @@ Declared skills: 107.
 | `design-taste-frontend` | https://github.com/Leonxlnx/taste-skill | `skills/taste-skill` | `12af471f627f866411b4bd785b19646d3672784c` | — | [upstream](https://github.com/Leonxlnx/taste-skill/tree/12af471f627f866411b4bd785b19646d3672784c/skills/taste-skill) |
 | `diagnosing-bugs` | https://github.com/mattpocock/skills | `skills/engineering/diagnosing-bugs` | `v1.3.2` | — | [upstream](https://github.com/mattpocock/skills/tree/v1.3.2/skills/engineering/diagnosing-bugs) |
 | `documentation` | https://github.com/anthropics/knowledge-work-plugins | `engineering/skills/documentation` | `bdf7160f2b33598fb0cb3860027e033cbaec7ce6` | — | [upstream](https://github.com/anthropics/knowledge-work-plugins/tree/bdf7160f2b33598fb0cb3860027e033cbaec7ce6/engineering/skills/documentation) |
+| `ego-browser` | https://github.com/citrolabs/ego-lite | `skills/ego-browser` | `bacaece43900e8ca68eea3b6f1663835ea38df9e` | — | [upstream](https://github.com/citrolabs/ego-lite/tree/bacaece43900e8ca68eea3b6f1663835ea38df9e/skills/ego-browser) |
 | `figure-it-out` | https://github.com/cursor/plugins | `pstack/skills/figure-it-out` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/figure-it-out) |
 | `find-skills` | https://github.com/vercel-labs/skills | `skills/find-skills` | `v1.9.1` | — | [upstream](https://github.com/vercel-labs/skills/tree/v1.9.1/skills/find-skills) |
 | `frontend-design` | https://github.com/anthropics/skills | `skills/frontend-design` | `33375500bcea98d610eb30ce10ac4e59b89c390d` | — | [upstream](https://github.com/anthropics/skills/tree/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/frontend-design) |

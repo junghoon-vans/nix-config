@@ -117,14 +117,9 @@ let
     providers."omp-acp".stale_timeout_seconds = 1800;
     skills.external_dirs = [
       "${providerResources}/skills"
-      "${egoPackage}/share"
       "${home}/.agents/skills"
     ];
-    nix_managed_skill_dirs = [
-      "${providerResources}/skills"
-      "${egoPackage}/share"
-    ];
-    nix_managed_skill_names = [ "ego-browser" ];
+    nix_managed_skill_dirs = [ "${providerResources}/skills" ];
     # This Home Manager-owned profile runs separately from the default host gateway.
     gateway.standalone = true;
     agent = {
@@ -336,8 +331,7 @@ in
                 config.home-manager.users.${user}.home.activationPackage
               }/LaunchAgents/org.nixos.hermes.gateway-${profileName}.plist \
               ${lib.getExe agentDesktop} \
-              ${egoPackage}/share \
-              ${config.home-manager.users.${user}.home.file.".omp/agent/skills/ego-browser".source}
+              ${lib.getExe egoPackage}
             env -u HERMES_RUNTIME_PROBE \
               PYTHONPATH=${cfg.package.hermesVenv}/${cfg.package.python.sitePackages} \
               ${cfg.package.pmRuntime}/bin/python3 ${../tests/hermes/test_pm_admission.py}
