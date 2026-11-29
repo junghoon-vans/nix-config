@@ -99,9 +99,14 @@ installed. The root plugin cannot be installed for `agent-skills` with the pinne
 APM carries the upstream MIT notice into every selected pstack skill as `LICENSE`.
 
 On upgrade, setup checks legacy skill files against local APM receipts, then asks APM to
-uninstall the superseded TDD, unslop, and mirrored principles before replacing the old
-machine lock. An edited managed file must be resolved before retrying; setup does not
-force or adopt another provider's files. The two previously official skills update in place.
+uninstall the old TDD provider, the old APM-managed UI `unslop`, and the mirrored principles
+before replacing the machine lock. An edited managed file must be resolved before retrying;
+setup does not force or adopt another provider's files. The two previously official skills
+update in place.
+
+Home Manager installs the pinned heydamir UI skill as `/skill:unslop-ui` through
+[`modules/omp.nix`](../modules/omp.nix). OMP reads the skill's frontmatter name; an APM alias
+only renames its directory. `/skill:unslop` remains the APM-managed pstack prose editor.
 
 The official `poteto-mode` Subagents and `swarm` Fan out sections assume Cursor's Task schema.
 The [OMP rules](../home/.omp/agent/RULES.md) map those steps and optional integrations to local
