@@ -24,50 +24,33 @@
     ],
     "agentProfiles": [
       {
-        "id": "agent_profile_mtrzdrhx_u53wbn92zos",
-        "name": "Deep · GPT-6.2 ASTRA · low",
-        "provider": "omp",
-        "model": "openai-codex/gpt-6.2-astra",
-        "modeId": "full",
-        "thinkingOptionId": "low"
-      },
-      {
         "id": "agent_profile_mtrzieoe_hm7824jl2p4",
-        "name": "Daily · GPT-6.2 SOL · medium",
+        "name": "GPT-6.2 SOL · medium",
         "provider": "omp",
         "model": "openai-codex/gpt-6.2-sol",
         "modeId": "full",
         "thinkingOptionId": "medium"
       },
       {
-        "id": "agent_profile_mtmtxlv9_37mq53frt34",
-        "name": "Worker · GPT-6.1 TERRA · medium",
-        "provider": "omp",
-        "model": "openai-codex/gpt-6.1-terra",
-        "modeId": "full",
-        "thinkingOptionId": "medium",
-        "notes": "Use for scoped implementation with clear acceptance criteria, including running the relevant tests. Use Daily or Deep when the problem itself is still unclear."
-      },
-      {
-        "id": "agent_profile_omp_worker_lite",
-        "name": "Worker Lite · GPT-6 LUNA · max",
-        "provider": "omp",
-        "model": "openai-codex/gpt-6-luna",
-        "modeId": "full",
-        "thinkingOptionId": "max",
-        "notes": "Use for routine, well-defined work when lower model usage matters more than turnaround time."
-      },
-      {
-        "id": "agent_profile_omp_review",
-        "name": "Review · GPT-6.2 SOL · high",
+        "id": "agent_profile_omp_poteto",
+        "name": "Poteto · GPT-6.2 SOL · medium",
         "provider": "omp",
         "model": "openai-codex/gpt-6.2-sol",
         "modeId": "full",
-        "thinkingOptionId": "high"
+        "thinkingOptionId": "medium",
+        "systemPrompt": "Read skill://poteto-mode before answering the first user message. Follow its instructions for this session."
+      },
+      {
+        "id": "agent_profile_mtrzdrhx_u53wbn92zos",
+        "name": "GPT-6.2 ASTRA · low",
+        "provider": "omp",
+        "model": "openai-codex/gpt-6.2-astra",
+        "modeId": "full",
+        "thinkingOptionId": "low"
       },
       {
         "id": "agent_profile_omp_ui",
-        "name": "UI · Claude Sonnet 5.5 · high",
+        "name": "Claude Sonnet 5.5 · high",
         "provider": "omp",
         "model": "anthropic/claude-sonnet-5-5",
         "modeId": "full",
@@ -75,7 +58,7 @@
       },
       {
         "id": "agent_profile_omp_ui_deep",
-        "name": "UI Deep · Claude Opus 5.5 · medium",
+        "name": "Claude Opus 5.5 · medium",
         "provider": "omp",
         "model": "anthropic/claude-opus-5-5",
         "modeId": "full",
