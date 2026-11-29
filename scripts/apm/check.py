@@ -56,14 +56,13 @@ def check_deployment(repository, home, overrides=None):
 def check_authored_skills(repository, home, lock, owners):
     expected_files = set()
     hashes = lock["local_deployed_file_hashes"]
-    for dependency in lock["dependencies"]:
-        if dependency.get("source") != "local":
+    for directory in (repository / "skills").iterdir():
+        if not (directory / "SKILL.md").is_file():
             continue
-        directory = repository / dependency["local_path"]
         for path in directory.rglob("*"):
             if path.is_file():
                 relative = (
-                    Path(".agents/skills") / dependency["name"] / path.relative_to(directory)
+                    Path(".agents/skills") / directory.name / path.relative_to(directory)
                 ).as_posix()
                 expected_files.add(relative)
                 deployed = home / relative

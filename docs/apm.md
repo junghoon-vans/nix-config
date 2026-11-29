@@ -6,24 +6,23 @@ the common machine inputs and installation procedure:
 
 | Concern | Source |
 | --- | --- |
-| Skill declarations | `apm.yml` |
+| External skill declarations and authored payloads | `apm.yml`, `skills/` |
 | Locked revisions and hashes | `apm.lock.yaml` |
 | Pinned CLI package | `release-pins.json`, `packages/apm.nix` |
 | Installation | `scripts/apm/setup-apm.sh` |
 
 `make bootstrap` and `make switch` invoke `scripts/apm/setup-apm.sh` after activation. The script
 uses the absolute Nix-managed APM executable pinned in `release-pins.json`, not a shell-resolved CLI.
-It first stages `apm.yml`, `apm.lock.yaml`, and `skills/` together and runs
-`apm install --global --target agent-skills --only apm --trust-bin --frozen --dry-run` with an
-isolated staging HOME. Missing locks, manifest drift and changed local dependency content fail
-before the machine's inputs, receipts or skills are touched.
+It stages `apm.yml`, `apm.lock.yaml`, and `skills/` together and replays the complete frozen install
+in an isolated HOME. Missing locks, manifest drift and changed authored content fail before the
+machine's inputs, receipts or skills are touched.
 
-After validation, the script copies those inputs to `~/.apm/` and executes the same frozen install
-without `--dry-run`. The relative local declarations pin the source bytes; APM does not install
-relative dependencies directly in user scope. Instead, APM integrates `~/.apm/skills/` as its
-implicit root package (`.`). The lock records authored file hashes under that owner, so a fresh
-global frozen run can materialize them. Both external and authored skills deploy to
-`~/.agents/skills/`; the committed lock remains unchanged and supersedes any machine resolutions.
+After validation, it copies those inputs to `~/.apm/` and replays the same frozen install.
+APM deploys `~/.apm/skills/` as the implicit user-scope root package (`.`), not as relative-path
+dependencies. The lock records the authored file hashes under that owner. Existing deployment
+receipts and the skill directory stay in place. APM materializes authored and external skills
+into `~/.agents/skills/`. The committed lock remains byte-for-byte unchanged; a pre-existing
+machine lock does not override its dependency resolutions.
 
 The lock is a portable resolution/deployment description, not machine ownership evidence.
 The pinned APM release keeps user-scope ownership receipts under `~/.apm/deployment-receipts/`, bound to the
@@ -78,9 +77,9 @@ wizard on the user's behalf or register its optional MCP server automatically. T
 review is not an audit of the npm executable or proof of document privacy at runtime.
 
 `skills/humanize-korean/` is an authored, runtime-independent companion to the unchanged upstream
-`humanizer`. APM manages both; the local path and content hash keep this adaptation from being
-overwritten by a remote skill update. Its source credit pins the reviewed im-not-ai commit,
-and its LICENSE retains the original MIT notice. Only Korean editing guidance is adapted:
+`humanizer`. APM deploys it from the root package and checks its authored files against the
+lock. Its source credit pins the reviewed im-not-ai commit, and its LICENSE retains the
+original MIT notice. Only Korean editing guidance is adapted:
 meaning, terminology, numbers, links, modality, speech level and genre take precedence over
 stylistic simplification. No upstream agents, scripts, model routing, detection scores or
 persistent work directories are included. It needs no tools or additional model calls.
@@ -149,11 +148,11 @@ It does not activate Nix, install into the real HOME, or prove OfficeCLI host co
 
 ## Skill inventory
 
-The [generated skill inventory](skills.md) lists every skill declared in `apm.yml`, including
-aliases, package paths, explicit selectors, pinned refs, and upstream source links. It does not
-include machine-local skills or claim that declared skills are currently installed.
+The [generated skill inventory](skills.md) lists the external dependencies in `apm.yml` and
+the authored skills under `skills/`. It does not include machine-local skills or claim that
+declared skills are currently installed.
 
-After editing `apm.yml`, run:
+After editing `apm.yml` or changing the authored skill inventory, run:
 
 ```sh
 python3 -m pip install -r scripts/security/requirements.txt
@@ -162,9 +161,9 @@ make skills-check
 ```
 
 The generator reuses the pinned PyYAML dependency used by skill inspection. It reads only the
-manifest: no APM installation, upstream fetch, or workstation activation is needed. PR validation
-rejects stale output, and the daily tagged-skill updater includes regenerated documentation in
-its update PR.
+manifest and authored skill directory names: no APM installation, upstream fetch, or workstation
+activation is needed. PR validation rejects stale output, and the tagged-skill updater includes
+the regenerated inventory in its update PR.
 
 ## Updating skills
 
@@ -172,13 +171,6 @@ Dependencies backed by upstream tags are checked daily by
 `.github/workflows/update-dependencies.yml`. The workflow updates `apm.yml`, regenerates
 `apm.lock.yaml`, and opens a review pull request. Repositories without usable tags remain pinned
 to reviewed commits and require a manual manifest and lockfile update.
-
-Dependency updates preserve the authored root-package ledger. When changing the authored
-skills themselves, refresh their dependency content hashes with `apm lock` and generate
-the root-package claims separately: put `skills/` under `.apm/skills/` in a scratch project
-with a minimal `apm.yml` and no dependencies, then run `apm install --target agent-skills
---only apm` in project scope. Use its `.` deployment rows and `local_deployed_*` fields,
-not the deployment rows produced by installing relative dependencies in project scope.
 
 The shared [update workflow permissions](nix-toolchain.md#update-workflow-permissions) also
 apply to skill updates, including automatic validation without a workflow approval step.

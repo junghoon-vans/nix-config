@@ -4,8 +4,8 @@
     "hash": "sha256-e+44UZbXtHjegM8FykMEqqOPDrpZOzQGrTwkfBdzvhk="
   },
   "apm": {
-    "version": "0.36.1",
-    "hash": "sha256-STNM/2OKErjPSYdODKaBol9kHsdgKBlQcBjoQuM4Uvs="
+    "version": "0.39.1",
+    "hash": "sha256-0iDbn8czHNesf9zC/O0SqPJIJkCzhj40PjMtf7tL18I="
   },
   "bun": {
     "version": "1.4.5",
@@ -29,16 +29,16 @@
     "skillHash": "sha256-yVDShc5gAhcStHU/stn1kjCNViK6t3YikGHf7LHOVdQ="
   },
   "omp": {
-    "version": "19.1.1",
-    "hash": "sha256-1aMySs2YN1oBaYobDAGL5Iyu0pVsiqkEStE3/kO8BAA="
+    "version": "19.3.0",
+    "hash": "sha256-QnLr+1AZiZnF3ON4n0MdaA175Tyngqvj0I2o4YY2bYM="
   },
   "openmarket": {
     "version": "0.1.9",
     "hash": "sha256-pA5BKl71JD+udzHndCOG3j79wPeUF47+IAkVyzmnyZA="
   },
   "paseo": {
-    "version": "0.17.4",
-    "hash": "sha256-T5B8d6LzCI0Xjbcii8CVCvO6pwdY7QFiIA40a8HtfAo="
+    "version": "0.18.1",
+    "hash": "sha256-oLnXn3C3RmdDsKuX4gCHoEYmcnkhID8RVu+Rqvn/eLk="
   },
   "sem": {
     "version": "0.29.1",

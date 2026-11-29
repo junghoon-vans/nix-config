@@ -124,7 +124,7 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
             "bun": ["release-pins.json"], "gnomcp": ["release-pins.json"],
             "omp": ["release-pins.json"], "paseo": ["release-pins.json"],
             "gno": ["modules/languages/gno.nix"],
-            "hermes": ["flake.nix", "flake.lock"],
+            "hermes": ["flake.nix", "flake.lock", "modules/hermes-pnpm-hashes.json"],
             "apm-skills": ["apm.yml", "apm.lock.yaml", "docs/skills.md"],
             "npm-mcps": ["home/.omp/agent/mcp.json"],
             "paseo-plugins": ["modules/paseo-plugins.json"],
@@ -146,6 +146,17 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
                 self.assertNotIn("mergePullRequest", query)
                 self.assertIn(f"head={HEAD}", calls[0])
                 self.log.unlink()
+
+    def test_hermes_update_with_unrelated_file_never_mutates(self):
+        paths = [
+            "flake.nix", "flake.lock", "modules/hermes-pnpm-hashes.json",
+            "modules/paseo-plugins.json",
+        ]
+        self.fixture["pr"]["head"]["ref"] = "automation/update-hermes"
+        self.fixture["pr"]["changed_files"] = len(paths)
+        self.fixture["pages"] = [[{"filename": path, "status": "modified"} for path in paths]]
+
+        self.assert_refused()
 
     def test_untrusted_identity_state_repository_and_head_never_mutate(self):
         cases = [

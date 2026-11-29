@@ -28,12 +28,28 @@ def _assert_same_dependencies(before, after):
     previous = _dependencies(before)
     current = _dependencies(after)
     if previous.keys() != current.keys():
-        raise ValueError("APM lock resolution changed dependency identities without --update")
+        raise ValueError("APM lock resolution changed dependency identities")
     for identity, dependency in previous.items():
-        if dependency.get("source") != "local" and (
-            dependency.get("resolved_commit") != current[identity].get("resolved_commit")
+        if (dependency.get("resolved_commit"), dependency.get("resolved_ref")) != (
+            current[identity].get("resolved_commit"), current[identity].get("resolved_ref")
         ):
-            raise ValueError(f"APM lock resolution changed dependency commit for {identity[0]}")
+            raise ValueError(f"APM lock resolution changed dependency commit or ref for {identity[0]}")
+
+
+def _assert_preserved_content(before, after):
+    if before.get("local_deployed_file_hashes", {}) != after.get("local_deployed_file_hashes", {}):
+        raise ValueError("APM lock regeneration changed authored content")
+    previous = _dependencies(before)
+    current = _dependencies(after)
+    for identity, dependency in previous.items():
+        candidate = current.get(identity)
+        if candidate and (
+            candidate.get("resolved_commit") == dependency.get("resolved_commit")
+            and "exec_status" in dependency
+            and (candidate.get("exec_status"), candidate.get("exec_allowed_types"))
+            != (dependency.get("exec_status"), dependency.get("exec_allowed_types"))
+        ):
+            raise ValueError(f"APM lock regeneration changed executable approval for {identity[0]}")
 
 
 def _assert_apm_version(apm, expected_version, *, cwd, env):
@@ -60,22 +76,17 @@ def regenerate_lock(
     update_dependencies: bool = True,
     expected_apm_version: str | None = None,
 ) -> None:
-    """Regenerate deployment hashes without adopting local edits or receipts.
-
-    CLI-only refreshes use the global install layout used by setup-apm.sh and
-    never ask APM to update manifest refs. Tagged-skill refreshes retain their
-    existing project-scope update behavior.
-    """
+    """Regenerate the lock in the same user scope as production deployment."""
     root = Path(root)
     original = yaml.safe_load((root / "apm.lock.yaml").read_text())
     with tempfile.TemporaryDirectory(prefix=".apm-update-", dir=root) as directory:
         home = Path(directory)
-        staging = home / ("project" if update_dependencies else ".apm")
+        staging = home / ".apm"
         staging.mkdir(parents=True)
         for name in ("apm.yml", "apm.lock.yaml"):
             shutil.copy2(root / name, staging / name)
         shutil.copytree(root / "skills", staging / "skills")
-        environment = dict(os.environ, HOME=str(home))
+        environment = dict(os.environ, HOME=str(home), APM_HOME=str(staging))
         # apm_version records the last lock producer, not necessarily this CLI:
         # upstream preserves it when resolution/deployment is a semantic no-op.
         _assert_apm_version(apm, expected_apm_version, cwd=staging, env=environment)
@@ -87,50 +98,16 @@ def regenerate_lock(
         if not update_dependencies:
             _assert_same_dependencies(original, resolved)
 
-        install_command = [apm, "install"]
-        if not update_dependencies:
-            # This is the production global install layout; project installs
-            # apply different executable approval semantics in APM 0.36.
-            install_command.append("--global")
-        install_command.extend(
-            ["--target", "agent-skills", "--only", "apm", "--trust-bin"]
-        )
-        subprocess.run(install_command, cwd=staging, env=environment, check=True)
-        materialized = yaml.safe_load((staging / "apm.lock.yaml").read_text())
-        if not update_dependencies:
-            _assert_same_dependencies(original, materialized)
-
-        # The isolated dependency install cannot regenerate the global root
-        # package's claims. Preserve its reviewed ledger, not the project
-        # install's claims for the relative local source declarations.
-        preserved = resolved if update_dependencies else original
-        prior = _dependencies(preserved)
-        local_owners = {
-            dependency["local_path"]
-            for dependency in preserved["dependencies"]
-            if dependency.get("source") == "local"
-        }
-        local_owners.add(".")
-        for index, dependency in enumerate(materialized["dependencies"]):
-            previous = prior[_identity(dependency)]
-            if dependency.get("source") == "local":
-                materialized["dependencies"][index] = previous
-            elif "exec_status" in previous:
-                dependency["exec_status"] = previous["exec_status"]
-            else:
-                dependency.pop("exec_status", None)
-        materialized["deployments"] = [
-            row for row in materialized.get("deployments", [])
-            if local_owners.isdisjoint(row.get("owners", []))
-        ] + [
-            row for row in original.get("deployments", [])
-            if row.get("active_owner") == "."
+        # Project scope can omit files that are approved for user scope.
+        install_command = [
+            apm, "install", "--no-frozen", "--global",
+            "--target", "agent-skills", "--only", "apm", "--trust-bin",
         ]
-        for key in ("local_deployed_files", "local_deployed_file_hashes"):
-            if key in original:
-                materialized[key] = original[key]
-            else:
-                materialized.pop(key, None)
-        (root / "apm.lock.yaml").write_text(
-            yaml.safe_dump(materialized, sort_keys=False, allow_unicode=True)
-        )
+        # Only this isolated pass may write the candidate lock. The workflow
+        # separately replays the result with --frozen before publication.
+        subprocess.run(install_command, cwd=staging, env=environment, check=True)
+        generated = (staging / "apm.lock.yaml").read_bytes()
+        materialized = yaml.safe_load(generated)
+        _assert_same_dependencies(resolved, materialized)
+        _assert_preserved_content(original, materialized)
+        (root / "apm.lock.yaml").write_bytes(generated)

@@ -45,11 +45,15 @@ mkdir -p "$staging/.apm/skills"
 cp -R "$repository_root/skills/." "$staging/.apm/skills/"
 cp "$manifest" "$staging/.apm/apm.yml"
 cp "$lockfile" "$staging/.apm/apm.lock.yaml"
-HOME="$staging" "$apm" install --global --target agent-skills --only apm --trust-bin --frozen --dry-run
+HOME="$staging" APM_HOME="$staging/.apm" \
+  "$apm" install --global --target agent-skills --only apm --trust-bin --frozen
 
 # APM 0.35 binds receipts to st_dev, which can change across macOS mounts.
 # Receipts remain machine-local: the committed lock is not ownership evidence.
 python3 -B "$(dirname "${BASH_SOURCE[0]}")/refresh-receipt-device.py"
+
+# Use the common source and receipt directory for all legacy uninstalls.
+export APM_HOME="$HOME/.apm"
 
 # APM can update a ref in place, but will not overwrite another provider's files.
 # Retire only the superseded declarations using their old lock and local receipts.
