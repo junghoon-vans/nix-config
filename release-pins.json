@@ -23,6 +23,10 @@
     "version": "0.2.2",
     "hash": "sha256-Dw7Tn8CPlxwz6tYDccnVh2jZk6hTQH4Tb2P2Kn7cmGQ="
   },
+  "obsidian-wiki": {
+    "version": "2026.11.9",
+    "hash": "sha256-raFU8Urf7J996vKZXpbnsVjnkSW0xqSEO06iSRkds1k="
+  },
   "officecli": {
     "version": "1.0.155",
     "hash": "sha256-a4PKxVEgmVAZ8pm2MtmnyeiSaPOCtybh2tEjhk47V6o=",

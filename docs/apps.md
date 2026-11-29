@@ -119,6 +119,7 @@ Managed by: Nix system.
 | `kotlin-language-server` | Kotlin language server | `junghoonui-MacBookAir` | [`modules/languages/kotlin.nix`](../modules/languages/kotlin.nix) |
 | `lemminx` | XML Language Server | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/languages/xml.nix`](../modules/languages/xml.nix) |
 | `nodejs` | Event-driven I/O framework for the V8 JavaScript engine | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/languages/node.nix`](../modules/languages/node.nix) |
+| `obsidian-wiki` | CLI for an agent-maintained Obsidian knowledge wiki | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/omp.nix`](../modules/omp.nix) |
 | `officecli` | Read, create, and edit Office documents from the command line | `junghoonui-MacBookAir` | [`hosts/junghoonui-MacBookAir/presentations.nix`](../hosts/junghoonui-MacBookAir/presentations.nix) |
 | `omp` | — | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/omp.nix`](../modules/omp.nix) |
 | `openmarket` | Market charting and trading desktop app with an AI agent | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/darwin.nix`](../modules/darwin.nix) |
