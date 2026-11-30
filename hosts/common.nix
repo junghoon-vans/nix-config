@@ -14,6 +14,7 @@ in
     ../modules/omp.nix
     ../modules/mcp/gnomcp.nix
     ../modules/maintenance.nix
+    ../modules/paseo.nix
   ];
 
   nixpkgs.hostPlatform = "aarch64-darwin";
