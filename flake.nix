@@ -2,7 +2,8 @@
   description = "Junghoon's declarative macOS workstation";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    # Track the Nixpkgs release matching Home Manager until the next coordinated upgrade.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nix-darwin.url = "github:nix-darwin/nix-darwin/master";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
     home-manager.url = "github:nix-community/home-manager/master";
