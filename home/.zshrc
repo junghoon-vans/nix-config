@@ -211,6 +211,11 @@ alias grep='rg'
 alias pre-commit='prek'
 alias lg='lazygit'
 
+# Opt in only for locally launched OMP, not the login shell environment.
+omp() {
+  AGENT_WIKI_AUTO="${AGENT_WIKI_AUTO:-1}" command omp "$@"
+}
+
 # ========================================
 # Local Overrides (machine-specific)
 # ========================================

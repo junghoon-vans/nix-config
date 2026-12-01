@@ -41,3 +41,19 @@ agent briefs live at the pstack revision in `apm.yml`, not at the upstream `main
 - Pstack instructions do not confer permission to delegate, incur model spend, keep work
   running, clean up files or worktrees, push, merge, deploy, or communicate externally.
   Follow the current task's approvals, model settings and browser policy.
+
+# Agent wiki capture
+
+Only in a personal main OMP session with `AGENT_WIKI_AUTO=1`, check for
+one reusable, verified finding when the task is actually complete. Skip
+unfinished work, failed verification, routine changes, and duplicate findings.
+Workers report evidence to their parent; they do not capture.
+
+If there is a finding, load `skill://wiki-capture` and follow its quick mode
+with explicit `@agent-wiki` routing. If the named config is absent, ambiguous,
+or unreadable, skip; never fall back to another vault or a project's `.env`.
+Write only under the resolved vault's `_raw/` (do not use a raw-directory
+override). Check existing pages and raw notes by project and finding before
+adding a draft. Record what happened, what to do next time, and a portable
+source or verification reference. Omit transcripts, credentials, and client
+data. Do not promote notes, update the index, or publish anything.
