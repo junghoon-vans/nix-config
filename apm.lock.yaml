@@ -2915,7 +2915,7 @@ dependencies:
   content_hash: sha256:32d753a7b9bf1e30dcabc38dc50bbf9bea92326b95e815dceff972de41b78549
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-11-29T06:57:05+00:00'
+  resolved_at: '2026-12-01T05:37:59+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2941,7 +2941,7 @@ dependencies:
   content_hash: sha256:ea05f2df96df5c9fc7e030288a6ea2def0515d0b23b5518462967e66342648a1
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-11-29T06:57:05+00:00'
+  resolved_at: '2026-12-01T05:37:59+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2965,7 +2965,7 @@ dependencies:
   content_hash: sha256:fd6b4bacaca773193541a23eb11a5ff12d6aee43b5264f604d6d3c5c5915b1c4
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-11-29T06:57:05+00:00'
+  resolved_at: '2026-12-01T05:38:00+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2991,7 +2991,7 @@ dependencies:
   content_hash: sha256:df365d84ec7be6943e190822a6202fcd6e2c498e2952cca3393727166beb7ea6
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-11-29T06:57:05+00:00'
+  resolved_at: '2026-12-01T05:38:00+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3015,7 +3015,7 @@ dependencies:
   content_hash: sha256:82603e956fb49ccd04a0970f7bcff4305230dcb00fc55649cbc475d2d0d8cbb0
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-11-29T06:57:13+00:00'
+  resolved_at: '2026-12-01T05:38:00+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3039,7 +3039,7 @@ dependencies:
   content_hash: sha256:c82735d9f4cf89675ee8ecc08f71bdd464476b50e89de940e02c8de0be303414
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-11-29T06:57:20+00:00'
+  resolved_at: '2026-12-01T05:38:00+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3069,7 +3069,7 @@ dependencies:
   content_hash: sha256:e43786117bb33f6bed7b75bddf4739a4bbe18cd67f370e19ffd4c652e0490ea6
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-11-29T06:57:20+00:00'
+  resolved_at: '2026-12-01T05:38:01+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -4383,8 +4383,8 @@ dependencies:
 - repo_url: vercel-labs/agent-desktop
   name: agent-desktop
   host: github.com
-  resolved_commit: b0b7277bea09b770ef9d1fb45aad667bc432cd57
-  resolved_ref: v1.3.1
+  resolved_commit: 43d839c169979447d3f2773193fc99e41ee7fcde
+  resolved_ref: v1.4.0
   version: unknown
   virtual_path: skills/agent-desktop
   is_virtual: true
@@ -4393,18 +4393,10 @@ dependencies:
   - .agents/skills/agent-desktop
   - .agents/skills/agent-desktop/LICENSE
   - .agents/skills/agent-desktop/SKILL.md
-  - .agents/skills/agent-desktop/references/commands-interaction.md
-  - .agents/skills/agent-desktop/references/commands-observation.md
-  - .agents/skills/agent-desktop/references/commands-system.md
-  - .agents/skills/agent-desktop/references/workflows.md
   deployed_file_hashes:
     .agents/skills/agent-desktop/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/agent-desktop/SKILL.md: sha256:abd913be10552c028e461e0a45c20e3734a7a1e5251fc2f9ef6fd63fdd606a6e
-    .agents/skills/agent-desktop/references/commands-interaction.md: sha256:5ef8a87be8aed9b0102adb3c332dcd50586c7fb28dc0f1490207ab9321673bf5
-    .agents/skills/agent-desktop/references/commands-observation.md: sha256:9c31aec6f51dacfc14ff68dc04533a8dcf3ed5edb3f935d90e453f471894b936
-    .agents/skills/agent-desktop/references/commands-system.md: sha256:673c931a285b360c1deb669983e87ca8571ee8520f48c81f00d49f711e0e95ac
-    .agents/skills/agent-desktop/references/workflows.md: sha256:9c5a93361f992d73eff50e9ec99bb895424ababd57d3f6742ff71e73734c1af1
-  content_hash: sha256:3796beca0aeb0bed60137ddc34cd4f14e9229eb042c78ebd97e8e8c98e42baf9
+    .agents/skills/agent-desktop/SKILL.md: sha256:6cf3f03c0525ce24757baa742eebf5a3b69b370ffa49a28041ae0bd993faba4a
+  content_hash: sha256:f565aa18ff425f4a50eeb2ba2b4f4ef9b7eb94020c3dc4044d7cbf5304119477
   carried_licenses:
   - path: LICENSE
     source: LICENSE
@@ -4738,43 +4730,7 @@ deployments:
   owners:
   - vercel-labs/agent-desktop/skills/agent-desktop
   active_owner: vercel-labs/agent-desktop/skills/agent-desktop
-  content_hash: sha256:abd913be10552c028e461e0a45c20e3734a7a1e5251fc2f9ef6fd63fdd606a6e
-- kind: project-relative
-  target: agent-skills
-  value: .agents/skills/agent-desktop/references/commands-interaction.md
-  runtime: null
-  scope: user
-  owners:
-  - vercel-labs/agent-desktop/skills/agent-desktop
-  active_owner: vercel-labs/agent-desktop/skills/agent-desktop
-  content_hash: sha256:5ef8a87be8aed9b0102adb3c332dcd50586c7fb28dc0f1490207ab9321673bf5
-- kind: project-relative
-  target: agent-skills
-  value: .agents/skills/agent-desktop/references/commands-observation.md
-  runtime: null
-  scope: user
-  owners:
-  - vercel-labs/agent-desktop/skills/agent-desktop
-  active_owner: vercel-labs/agent-desktop/skills/agent-desktop
-  content_hash: sha256:9c31aec6f51dacfc14ff68dc04533a8dcf3ed5edb3f935d90e453f471894b936
-- kind: project-relative
-  target: agent-skills
-  value: .agents/skills/agent-desktop/references/commands-system.md
-  runtime: null
-  scope: user
-  owners:
-  - vercel-labs/agent-desktop/skills/agent-desktop
-  active_owner: vercel-labs/agent-desktop/skills/agent-desktop
-  content_hash: sha256:673c931a285b360c1deb669983e87ca8571ee8520f48c81f00d49f711e0e95ac
-- kind: project-relative
-  target: agent-skills
-  value: .agents/skills/agent-desktop/references/workflows.md
-  runtime: null
-  scope: user
-  owners:
-  - vercel-labs/agent-desktop/skills/agent-desktop
-  active_owner: vercel-labs/agent-desktop/skills/agent-desktop
-  content_hash: sha256:9c5a93361f992d73eff50e9ec99bb895424ababd57d3f6742ff71e73734c1af1
+  content_hash: sha256:6cf3f03c0525ce24757baa742eebf5a3b69b370ffa49a28041ae0bd993faba4a
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/archify
