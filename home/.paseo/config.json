@@ -29,8 +29,7 @@
         "provider": "omp",
         "model": "openai-codex/gpt-6.2-sol",
         "modeId": "full",
-        "thinkingOptionId": "medium",
-        "systemPrompt": "Read skill://poteto-mode before answering the first user message. Follow its instructions for this session."
+        "thinkingOptionId": "medium"
       },
       {
         "id": "agent_profile_mtrzieoe_hm7824jl2p4",
