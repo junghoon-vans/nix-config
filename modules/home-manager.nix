@@ -111,6 +111,18 @@ in
       // {
         pluginsEnabled = true;
         plugins = (paseoConfig.plugins or { }) // paseoPluginConfig;
+        daemon = paseoConfig.daemon // {
+          agentProfiles = map (
+            profile:
+            if profile.id == "agent_profile_omp_poteto" then
+              profile
+              // {
+                systemPrompt = "${homeDirectory}/.agents/skills/poteto-mode/SKILL.md";
+              }
+            else
+              profile
+          ) paseoConfig.daemon.agentProfiles;
+        };
       }
     );
     ".omp/agent/lsp.yml".source = ../home/.omp/agent/lsp.yml;
