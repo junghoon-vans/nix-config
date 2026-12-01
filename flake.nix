@@ -2,11 +2,11 @@
   description = "Junghoon's declarative macOS workstation";
 
   inputs = {
-    # Track the Nixpkgs release matching Home Manager until the next coordinated upgrade.
+    # Keep Nixpkgs and Home Manager on the same release.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nix-darwin.url = "github:nix-darwin/nix-darwin/master";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
-    home-manager.url = "github:nix-community/home-manager/master";
+    home-manager.url = "github:nix-community/home-manager/release-26.11";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     nix-homebrew.url = "github:zhaofengli/nix-homebrew";
     nix-homebrew.inputs.brew-src.url = "github:Homebrew/brew/7.0.15";
