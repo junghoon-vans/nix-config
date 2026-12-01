@@ -15,8 +15,10 @@
       {
         "id": "pi",
         "name": "OMP",
-        "command": "omp",
+        "command": "/usr/bin/env",
         "args": [
+          "AGENT_WIKI_AUTO=1",
+          "omp",
           "{{{prompt}}}"
         ],
         "icon": "pi"
@@ -96,6 +98,9 @@
       },
       "omp": {
         "enabled": true,
+        "env": {
+          "AGENT_WIKI_AUTO": "1"
+        },
         "additionalModels": [
           {
             "id": "openai-codex/gpt-6.2-sol",

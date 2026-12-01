@@ -78,6 +78,7 @@ in
       wiki
     ];
     home-manager.users.${user}.home.file = {
+      ".omp/agent/extensions/agent-wiki.ts".source = ../home/.omp/agent/extensions/agent-wiki.ts;
       ".omp/agent/skills/ego-browser".source = egoSkill;
       ".omp/agent/skills/unslop-ui".source = unslopUiSkill;
       ".omp/agent/skills/llm-wiki".source = "${wikiSkills}/llm-wiki";
