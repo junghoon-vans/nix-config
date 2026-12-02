@@ -156,11 +156,16 @@ in
   '';
 
   # Home Manager removes the old managed symlink before seeding the writable file.
-  home.activation.seedKarabinerConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    run ${pkgs.writeShellScript "seed-karabiner-config" (builtins.readFile ../scripts/karabiner/seed-config.sh)} \
-      ${../home/.config/karabiner/karabiner.json} \
-      "$HOME/.config/karabiner"
-  '';
+  home.activation.seedKarabinerConfig =
+    let
+      config = ../home/.config/karabiner/karabiner.json;
+    in
+    lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      run ${pkgs.writeShellScript "seed-karabiner-config" (builtins.readFile ../scripts/karabiner/seed-config.sh)} \
+        ${config} \
+        "$HOME/.config/karabiner" \
+        ${builtins.hashFile "sha256" config}
+    '';
 
   home.activation.updateDockStacks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     run ${pkgs.writeShellScript "update-dock-stacks" (builtins.readFile ../scripts/dock/update-stacks.sh)} \

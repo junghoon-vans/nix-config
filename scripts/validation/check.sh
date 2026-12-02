@@ -36,6 +36,7 @@ zsh -n home/.zshrc
 
 python3 -B -m unittest discover -s scripts/validation -p 'test_*.py'
 python3 -B -m unittest discover -s scripts/nix -p 'test_*.py'
+python3 -B -m unittest discover -s scripts/karabiner -p 'test_*.py'
 python3 -B -m unittest discover -s scripts/dock -p 'test_*.py'
 python3 -B -m unittest discover -s scripts/maintenance -p 'test_*.py'
 homebrew_store="$(nix build --no-link --print-out-paths .#homebrew)"
