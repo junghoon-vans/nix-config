@@ -130,7 +130,6 @@ in
     ".omp/agent/agents/frontend.md".source = ../home/.omp/agent/agents/frontend.md;
     ".omp/agent/agents/frontend-deep.md".source = ../home/.omp/agent/agents/frontend-deep.md;
     ".config/gh/config.yml".source = ../home/.config/gh/config.yml;
-    ".config/karabiner/karabiner.json".source = ../home/.config/karabiner/karabiner.json;
     ".config/terminal/com.apple.Terminal.plist".source =
       ../home/.config/terminal/com.apple.Terminal.plist;
     ".config/nvim/init.lua".source = ../home/.config/nvim/init.lua;
@@ -154,6 +153,13 @@ in
 
   home.activation.createScreenshotsDirectory = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     $DRY_RUN_CMD mkdir -p "$HOME/Pictures/Screenshots"
+  '';
+
+  # Home Manager removes the old managed symlink before seeding the writable file.
+  home.activation.seedKarabinerConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    run ${pkgs.writeShellScript "seed-karabiner-config" (builtins.readFile ../scripts/karabiner/seed-config.sh)} \
+      ${../home/.config/karabiner/karabiner.json} \
+      "$HOME/.config/karabiner"
   '';
 
   home.activation.updateDockStacks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''

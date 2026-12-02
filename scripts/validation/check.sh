@@ -19,6 +19,7 @@ bash_scripts=(
   scripts/homebrew/check-runtime.sh
   scripts/hermes/build-gateway-app.sh
   scripts/homebrew/update.sh
+  scripts/karabiner/seed-config.sh
   scripts/nix/bootstrap.sh
   scripts/nix/home-manager-backups-cleanup.sh
   scripts/updates/open-update-pr.sh
