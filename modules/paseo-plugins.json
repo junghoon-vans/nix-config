@@ -7,14 +7,6 @@
     "hash": "sha256-aGLRUPfGYEpHbBdgOHDhSH7KUnINC/3IHxJwYtyrWEk=",
     "enabled": true
   },
-  "paseo-bots": {
-    "source": "github",
-    "repository": "oliexe/paseo-bots",
-    "directory": "",
-    "revision": "3a85a8d7f0340fff46376c6b202e818a33efb3f1",
-    "hash": "sha256-RgyiB9gAu3Cn+DVmBeY1hI4Tzax4tkUzod8WoeqpWIo=",
-    "enabled": true
-  },
   "paseo-jira": {
     "source": "github",
     "repository": "tranhuywin/paseo-jira",
