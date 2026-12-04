@@ -6,10 +6,10 @@
 }:
 
 let
-  gnoRev = "fc79041f4cd1a7b3ed4b316dc5ac14162eb78730";
+  gnoRev = "296f29ac3a70e2110bdc84c0975aa43625b31132";
   gnoplsRev = "c06cbb3d2dc5dc986647340b97478ff176ab25e5";
-  gnoHash = "sha256-ZVE987RY2t/BWK6dQn/cqS+wqO1LKXrtsb4G+JwxsWs=";
-  gnoVendorHash = "sha256-SVNVLF7xTIeLzwOxNK6DaN23ccp36CoYY3w137PGIaQ=";
+  gnoHash = "sha256-Y8YfS8mJferOzfv98krVAD9weEccSi08LwdLJpM9Tro=";
+  gnoVendorHash = "sha256-Uw7V8iS/DNUEeY3Kzi0iiehJHfqXV0Mq2WkWrLHKx+s=";
   gnoplsHash = "sha256-x8xEgj6YNnEpviw2vG5fQMh6wZw/JZKVNnkGI0XsAMg=";
   gnoplsVendorHash = "sha256-BD5lx+iTrj4GInH1gIyjj6B+DLPv3VGs5OpnvM0jFok=";
 
