@@ -2915,7 +2915,7 @@ dependencies:
   content_hash: sha256:32d753a7b9bf1e30dcabc38dc50bbf9bea92326b95e815dceff972de41b78549
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-02T13:07:07+00:00'
+  resolved_at: '2026-12-05T22:14:01+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2941,7 +2941,7 @@ dependencies:
   content_hash: sha256:ea05f2df96df5c9fc7e030288a6ea2def0515d0b23b5518462967e66342648a1
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-02T13:07:07+00:00'
+  resolved_at: '2026-12-05T22:14:01+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2965,7 +2965,7 @@ dependencies:
   content_hash: sha256:fd6b4bacaca773193541a23eb11a5ff12d6aee43b5264f604d6d3c5c5915b1c4
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-02T13:07:08+00:00'
+  resolved_at: '2026-12-05T22:14:01+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2991,7 +2991,7 @@ dependencies:
   content_hash: sha256:df365d84ec7be6943e190822a6202fcd6e2c498e2952cca3393727166beb7ea6
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-02T13:07:08+00:00'
+  resolved_at: '2026-12-05T22:14:01+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3015,7 +3015,7 @@ dependencies:
   content_hash: sha256:82603e956fb49ccd04a0970f7bcff4305230dcb00fc55649cbc475d2d0d8cbb0
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-02T13:07:08+00:00'
+  resolved_at: '2026-12-05T22:14:01+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3039,7 +3039,7 @@ dependencies:
   content_hash: sha256:c82735d9f4cf89675ee8ecc08f71bdd464476b50e89de940e02c8de0be303414
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-02T13:07:08+00:00'
+  resolved_at: '2026-12-05T22:14:01+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3069,7 +3069,7 @@ dependencies:
   content_hash: sha256:e43786117bb33f6bed7b75bddf4739a4bbe18cd67f370e19ffd4c652e0490ea6
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-02T13:07:08+00:00'
+  resolved_at: '2026-12-05T22:14:01+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -4627,8 +4627,8 @@ dependencies:
 - repo_url: vercel-labs/skills
   name: find-skills
   host: github.com
-  resolved_commit: 45961128e9e3ef2e3e7d4214bef9d4a1a3949bd6
-  resolved_ref: v1.10.0
+  resolved_commit: 71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862
+  resolved_ref: v1.10.1
   version: unknown
   virtual_path: skills/find-skills
   is_virtual: true
