@@ -92,6 +92,10 @@ jobs:
         if: matrix.package == 'apm'
         env:
           APM_VERSION: ${{ steps.resolve.outputs.version }}
+          # Pinned-commit verification does not retry anonymous HTTP 429 with credentials.
+          GITHUB_TOKEN: ${{ github.token }}
+          APM_GITHUB_AUTH_FIRST: "1"
+          APM_STRICT_HOST_CREDENTIALS: "1"
         run: |
           apm_store="$(nix build --no-link --print-out-paths .#apm)"
           python3 -B scripts/updates/update-apm-lock.py \
@@ -203,6 +207,8 @@ jobs:
       - name: Update tagged APM skills
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          APM_GITHUB_AUTH_FIRST: "1"
+          APM_STRICT_HOST_CREDENTIALS: "1"
         run: |
           apm_store="$(nix build --no-link --print-out-paths .#apm)"
           APM_TEST_APM="$apm_store/bin/apm" \
