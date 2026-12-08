@@ -7,14 +7,6 @@
     "hash": "sha256-aGLRUPfGYEpHbBdgOHDhSH7KUnINC/3IHxJwYtyrWEk=",
     "enabled": true
   },
-  "paseo-jira": {
-    "source": "github",
-    "repository": "tranhuywin/paseo-jira",
-    "directory": "",
-    "revision": "5c73fe2985be7bf2ba8a5a0b9e46e6cf49fcd897",
-    "hash": "sha256-MyLTKc3VaN/Vp07zgNblNm8Uq6yol+MdYsEv2ZbuBIQ=",
-    "enabled": true
-  },
   "resources": {
     "source": "github",
     "repository": "ZedObaia/paseo-plugins",
