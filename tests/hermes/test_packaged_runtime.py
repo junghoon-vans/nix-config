@@ -52,7 +52,22 @@ def check_provider_dependencies():
 
 
 def check_acp_retries(profile, command, configured_args, root):
+    from acp.connection import StreamDirection
+    from hermes_omp_acp._session import _SessionCallbacks
+    from hermes_omp_acp.errors import ACPError
+
     attempts = []
+    error_chunks = []
+    observe = _SessionCallbacks.observe
+
+    def observe_acp(callbacks, event):
+        observe(callbacks, event)
+        if event.direction == StreamDirection.INCOMING and event.message.get("method") == "session/update":
+            update = event.message["params"]["update"]
+            if update.get("sessionUpdate") == "agent_message_chunk":
+                text = update.get("content", {}).get("text")
+                if isinstance(text, str):
+                    error_chunks.append(text)
 
     class CapacityEndpoint(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -105,19 +120,30 @@ def check_acp_retries(profile, command, configured_args, root):
                 ("Hermes ACP overlay", configured_args, 4),
             ):
                 attempts.clear()
-                with closing(profile.create_client(
-                    command=command, args=[*args, *quiet_args], acp_cwd=str(root), mcp_enabled=False,
-                )) as client:
-                    result = client.chat.completions.create(
-                        model="fixture/retry-probe", timeout=60,
-                        messages=[{"role": "user", "content": "Reply OK."}],
-                    )
+                error_chunks.clear()
+                try:
+                    # Observe the real ACP stream without changing the provider's handling.
+                    with patch.object(_SessionCallbacks, "observe", observe_acp), closing(profile.create_client(
+                        command=command, args=[*args, *quiet_args], acp_cwd=str(root), mcp_enabled=False,
+                    )) as client:
+                        client.chat.completions.create(
+                            model="fixture/retry-probe", timeout=60,
+                            messages=[{"role": "user", "content": "Reply OK."}],
+                        )
+                except ACPError as error:
+                    # OMP reports terminal provider failures as ACP errors, not successful text.
+                    if (error.phase, error.method, error.rpc_code, error.prompt_dispatched) != (
+                        "prompt", "session/prompt", -32603, True,
+                    ):
+                        raise RuntimeError(f"{label} returned an unexpected ACP failure: {error}") from error
+                else:
+                    raise RuntimeError(f"{label} did not report the synthetic Codex capacity failure.")
                 if len(attempts) != expected_requests:
                     raise RuntimeError(
                         f"{label} sent {len(attempts)} provider requests, expected {expected_requests}."
                     )
-                if "turn_rate_limit_exceeded" not in (result.choices[0].message.content or ""):
-                    raise RuntimeError(f"{label} did not reach the synthetic Codex capacity failure.")
+                if "turn_rate_limit_exceeded" not in "".join(error_chunks):
+                    raise RuntimeError(f"{label} did not receive the synthetic Codex capacity error.")
             delays = [later - earlier for earlier, later in zip(attempts, attempts[1:])]
             for delay, minimum in zip(delays, (1.5, 3.0, 6.0), strict=True):
                 if delay < minimum:
@@ -600,6 +626,9 @@ atexit.register(_record_runtime)
         cli_env = {
             "HOME": str(cli_home),
             "HERMES_REAL_HOME": str(cli_home),
+            # This offline probe must not spawn the default-plugin installer,
+            # which can outlive --help and write into the fixture during cleanup.
+            "HERMES_DISABLE_LAZY_INSTALLS": "1",
             "PATH": definition["EnvironmentVariables"]["PATH"],
             "PYTHONPATH": str(probe_dir),
             "PYTHONDONTWRITEBYTECODE": "1",
@@ -897,10 +926,10 @@ atexit.register(_record_runtime)
 
         import model_tools
         from hermes_cli.tools_config import _get_platform_tools
-        from tools import mcp_tool
-        from tools.mcp_tool_config import _interpolate_env_vars
-        from tools.mcp_tool_registration import _register_server_tools
-        from tools.mcp_tool_scope import _server_key
+        from tools.mcp import client as mcp_tool
+        from tools.mcp.config import _interpolate_env_vars
+        from tools.mcp.registration import _register_server_tools
+        from tools.mcp.scope import _server_key
 
         expected_native_tools = {
             "notion": (
@@ -1112,7 +1141,7 @@ atexit.register(_record_runtime)
         expected_mcp_tools = set().union(*expected_registered_tools.values())
         expected_mcp_tools |= allowed_resource_tools
         for name, server_config in servers.items():
-            with patch("tools.mcp_tool_registration._write_schema_cache"):
+            with patch("tools.mcp.registration._write_schema_cache"):
                 registered = set(
                     _register_server_tools(name, fake_servers[name], server_config)
                 )
@@ -1273,7 +1302,7 @@ atexit.register(_record_runtime)
                 self.assertFalse(route.get("base_url"))
 
     def resolve_omp(self, config):
-        from tools.delegate_tool_routes import resolve_task_routes
+        from agent.subagents.routes import resolve_task_routes
         from agent.delegation_registry import backend_status
         backend, error = backend_status("model_map")
         self.assertFalse(error)

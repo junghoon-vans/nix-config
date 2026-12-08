@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refresh APM 0.35's mount-local device number without replacing ownership evidence."""
+"""Guard APM's local receipt binding and refresh a remounted macOS device number."""
 
 import hashlib
 import json
@@ -11,30 +11,41 @@ import tempfile
 import uuid
 
 
-def refresh_device(home):
+def refresh_device(home, check_only=False):
     home = home.resolve()
     key = hashlib.sha256(f"{home}|user".encode()).hexdigest()
     identity = home / ".apm-local/installation"
     receipt = home / f".apm/deployment-receipts/{key}.json"
-    # Do not follow symlinked evidence, including parent directories. APM reports
-    # these and all other invalid bindings itself; this is not general recovery.
+
+    def refuse():
+        raise SystemExit(
+            f"APM: invalid receipt binding at {receipt}; preserve local skills and "
+            "installation evidence and inspect them before retrying."
+        )
+
+    # Do not follow linked or non-regular evidence, including parent directories.
     for path in (identity, receipt):
         for member in (path, *path.parents):
             if member == home:
                 break
             if member.is_symlink():
-                return
-        if not path.is_file():
-            return
+                refuse()
+        if os.path.lexists(path) and not path.is_file():
+            refuse()
+    if not receipt.exists():
+        return
+    if not identity.is_file():
+        refuse()
     try:
         installation = identity.read_text(encoding="ascii").strip()
         if uuid.UUID(hex=installation).hex != installation:
-            return
+            refuse()
         data = json.loads(receipt.read_text(encoding="utf-8"))
         current = home.stat()
         recorded = data.get("root_identity")
         if (
-            data.get("version") != 1
+            type(data.get("version")) is not int
+            or data["version"] != 1
             or data.get("root") != home.as_posix()
             or data.get("scope") != "user"
             or data.get("installation") != installation
@@ -42,10 +53,18 @@ def refresh_device(home):
             or len(recorded) != 2
             or any(type(value) is not int for value in recorded)
             or recorded[1] != current.st_ino
-            or recorded[0] == current.st_dev
+            or (
+                "root_birth_time" in data
+                and (
+                    type(data["root_birth_time"]) not in (int, float)
+                    or data["root_birth_time"] != getattr(current, "st_birthtime", None)
+                )
+            )
         ):
-            return
-    except (ValueError, UnicodeError, AttributeError):
+            refuse()
+    except (OSError, ValueError, UnicodeError, AttributeError):
+        refuse()
+    if check_only or sys.platform != "darwin" or recorded[0] == current.st_dev:
         return
 
     # Darwin st_dev identifies the current mount, not a persistent volume.
@@ -67,5 +86,7 @@ def refresh_device(home):
     print("APM: refreshed macOS receipt device number; installation and ownership preserved.")
 
 
-if __name__ == "__main__" and sys.platform == "darwin":
-    refresh_device(Path.home())
+if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--check"]):
+        raise SystemExit("usage: refresh-receipt-device.py [--check]")
+    refresh_device(Path.home(), check_only=bool(sys.argv[1:]))

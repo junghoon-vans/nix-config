@@ -2,15 +2,15 @@
   description = "Junghoon's declarative macOS workstation";
 
   inputs = {
-    # Keep Nixpkgs and Home Manager on the same release.
+    # Keep nix-darwin, Nixpkgs and Home Manager on the same release.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-    nix-darwin.url = "github:nix-darwin/nix-darwin/master";
+    nix-darwin.url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
     home-manager.url = "github:nix-community/home-manager/release-26.11";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     nix-homebrew.url = "github:zhaofengli/nix-homebrew";
     nix-homebrew.inputs.brew-src.url = "github:Homebrew/brew/7.0.15";
-    hermes-agent.url = "github:NousResearch/hermes-agent/v0.23.5";
+    hermes-agent.url = "github:NousResearch/hermes-agent/v0.23.6";
     hermes-omp-acp = {
       url = "github:junghoon-vans/hermes-omp-acp/bbd9997925ce9dcb3ee5f7e47791c48e8a1eeabe";
       inputs.nixpkgs.follows = "nixpkgs";
