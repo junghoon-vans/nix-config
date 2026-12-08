@@ -46,6 +46,7 @@ python3 -B -m unittest discover -s scripts/hermes -p 'test_*.py'
 python3 -B -m unittest discover -s scripts/homebrew -p 'test_*.py'
 python3 -B scripts/validation/check-doc-version-drift.py
 python3 -B scripts/validation/check-release-pins.py
+python3 -B scripts/validation/check-darwin-release-refs.py
 python3 -B scripts/docs/update-inventory.py --check
 python3 -B scripts/updates/update-fixed-release.py --help >/dev/null
 python3 -B scripts/updates/update-tagged-skills.py --help >/dev/null

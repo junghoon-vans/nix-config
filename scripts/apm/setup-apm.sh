@@ -36,6 +36,11 @@ if [[ ! "$apm_version" =~ version\ ([0-9]+)\.([0-9]+)\. ]] ||
   exit 1
 fi
 
+# APM 0.39.4 can rebind a recreated home when recorded files match. This setup
+# requires the original directory and installation before touching user state.
+receipt_guard="$(dirname "${BASH_SOURCE[0]}")/refresh-receipt-device.py"
+python3 -B "$receipt_guard" --check
+
 # Validate the exact portable inputs before changing the machine's manifest,
 # receipts or deployed skills. Project roots must install in project scope;
 # this entry point is exclusively the machine-wide common skill owner.
@@ -48,9 +53,8 @@ cp "$lockfile" "$staging/.apm/apm.lock.yaml"
 HOME="$staging" APM_HOME="$staging/.apm" \
   "$apm" install --global --target agent-skills --only apm --trust-bin --frozen
 
-# APM 0.35 binds receipts to st_dev, which can change across macOS mounts.
-# Receipts remain machine-local: the committed lock is not ownership evidence.
-python3 -B "$(dirname "${BASH_SOURCE[0]}")/refresh-receipt-device.py"
+# Only after portable inputs validate, recover the same directory on a new mount.
+python3 -B "$receipt_guard"
 
 # Use the common source and receipt directory for all legacy uninstalls.
 export APM_HOME="$HOME/.apm"

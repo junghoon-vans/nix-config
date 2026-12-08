@@ -83,6 +83,24 @@ def simulate_remount(home):
     return receipt
 
 
+def deployment_snapshot(home):
+    paths = [
+        home / ".agents",
+        home / ".apm/deployment-receipts",
+        home / ".apm/skills",
+        home / ".apm-local",
+    ]
+    result = {
+        str(path.relative_to(home)): path.read_bytes()
+        for root in paths
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+    for name in ("apm.yml", "apm.lock.yaml"):
+        result[name] = (home / ".apm" / name).read_bytes()
+    return result
+
+
 def check_rejected_inputs(repository, home, apm, environment):
     fixture = home / "invalid-inputs"
     fixture.mkdir()
@@ -94,19 +112,7 @@ def check_rejected_inputs(repository, home, apm, environment):
     local = fixture / "skills/jira-cloud-formatting/SKILL.md"
     original = local.read_bytes()
 
-    def snapshot():
-        paths = [home / ".agents", home / ".apm/deployment-receipts", home / ".apm/skills"]
-        result = {
-            str(path.relative_to(home)): path.read_bytes()
-            for root in paths
-            for path in root.rglob("*")
-            if path.is_file()
-        }
-        for name in ("apm.yml", "apm.lock.yaml"):
-            result[name] = (home / ".apm" / name).read_bytes()
-        return result
-
-    baseline = snapshot()
+    baseline = deployment_snapshot(home)
     for failure in ("missing lock", "manifest drift", "local content drift"):
         (fixture / "apm.yml").write_bytes(manifest)
         (fixture / "apm.lock.yaml").write_bytes(locked)
@@ -124,7 +130,7 @@ def check_rejected_inputs(repository, home, apm, environment):
             env=environment, capture_output=True, text=True,
         )
         assert result.returncode != 0, f"Accepted {failure}"
-        assert snapshot() == baseline, f"Changed deployment or inputs after {failure}"
+        assert deployment_snapshot(home) == baseline, f"Changed deployment or inputs after {failure}"
     shutil.rmtree(fixture)
 
 
@@ -199,27 +205,74 @@ def main():
         skill.write_bytes(original_skill)
         subprocess.run(command, env=environment, check=True)
         check_deployment(repository, home)
-        protected_skill = skill.read_bytes()
-    else:
-        protected_skill = edited
-    # Device changes are recoverable, but a different installation or directory
-    # must still fail closed without rewriting evidence or deployed skill content.
+    # A device-only change is recoverable; a different installation or directory
+    # must fail before changing any user deployment, even if upstream can rebind it.
     receipt = simulate_remount(home)
     valid = json.loads(receipt.read_text())
-    for field, value in (
-        ("installation", "0" * 32),
-        ("root_identity", [valid["root_identity"][0], home.stat().st_ino + 1]),
-    ):
+    current = home.stat()
+    guard = [sys.executable, "-B", str(repository / "scripts/apm/refresh-receipt-device.py")]
+    baseline = deployment_snapshot(home)
+    subprocess.run(guard + ["--check"], env=environment, check=True)
+    assert deployment_snapshot(home) == baseline, "Receipt preflight changed user state"
+    cases = [
+        ("installation", {"installation": "1" * 32 if valid["installation"] == "0" * 32 else "0" * 32}, True),
+        ("root", {"root": f"{home}-other"}, False),
+        ("scope", {"scope": "project"}, False),
+        ("root inode after remount", {"root_identity": [valid["root_identity"][0], current.st_ino + 1]}, True),
+        ("root inode", {"root_identity": [current.st_dev, current.st_ino + 1]}, False),
+        ("malformed root identity", {"root_identity": [True, current.st_ino]}, False),
+    ]
+    if "root_birth_time" in valid:
+        changed_birth = valid["root_birth_time"] + 1
+        cases.extend([
+            ("root birth time after remount", {"root_birth_time": changed_birth}, False),
+            ("root birth time", {"root_birth_time": changed_birth,
+                                 "root_identity": [current.st_dev, current.st_ino]}, False),
+        ])
+    for label, changes, end_to_end in cases:
         invalid = dict(valid)
-        invalid[field] = value
-        contents = json.dumps(invalid)
-        receipt.write_text(contents)
-        result = subprocess.run(command, env=environment, capture_output=True, text=True)
-        assert result.returncode != 0, f"Accepted mismatched {field}"
-        assert receipt.read_text() == contents, f"Rewrote mismatched {field}"
-        assert skill.read_bytes() == protected_skill, "Changed deployed skill with mismatched receipt"
+        invalid.update(changes)
+        receipt.write_text(json.dumps(invalid))
+        before = deployment_snapshot(home)
+        result = subprocess.run(
+            command if end_to_end else guard + ["--check"],
+            env=environment, capture_output=True, text=True,
+        )
+        assert result.returncode != 0, f"Accepted mismatched {label}"
+        assert "invalid receipt binding" in result.stderr, f"Wrong rejection for {label}: {result.stderr}"
+        assert deployment_snapshot(home) == before, f"Changed user state after mismatched {label}"
     receipt.write_text(json.dumps(valid))
+    identity = home / ".apm-local/installation"
+    for path in (identity, receipt):
+        backup = path.with_name(path.name + ".check-backup")
+        path.rename(backup)
+        try:
+            modes = ("missing", "symlink") if path == identity else ("symlink",)
+            for mode in modes:
+                if mode == "symlink":
+                    path.symlink_to(backup.name)
+                before = deployment_snapshot(home)
+                result = subprocess.run(guard + ["--check"], env=environment, capture_output=True, text=True)
+                assert result.returncode != 0, f"Accepted {mode} {path.name}"
+                assert "invalid receipt binding" in result.stderr, result.stderr
+                assert deployment_snapshot(home) == before, f"Changed user state with {mode} {path.name}"
+                if mode == "symlink":
+                    path.unlink()
+        finally:
+            if path.is_symlink():
+                path.unlink()
+            backup.rename(path)
+    if sys.platform == "darwin":
+        mode = receipt.stat().st_mode
+        subprocess.run(guard, env=environment, check=True)
+        expected = dict(valid, root_identity=[current.st_dev, current.st_ino])
+        assert json.loads(receipt.read_text()) == expected, "Remount recovery changed receipt evidence"
+        assert receipt.stat().st_mode == mode, "Remount recovery changed receipt permissions"
+        receipt.write_text(json.dumps(valid))
     subprocess.run(command, env=environment, check=True)
+    assert json.loads(receipt.read_text())["root_identity"] == [current.st_dev, current.st_ino], (
+        "Valid remounted receipt was not rebound to the current device"
+    )
     if frozen_checks_hashes:
         check_deployment(repository, home)
         edit_policy = "edited frozen hashes refused without writes"
