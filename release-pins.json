@@ -33,8 +33,8 @@
     "skillHash": "sha256-yVDShc5gAhcStHU/stn1kjCNViK6t3YikGHf7LHOVdQ="
   },
   "omp": {
-    "version": "19.4.9",
-    "hash": "sha256-7RQcECEkINVLVkjbiqZGTG5FeEvo53PKzi9ttimaJoI="
+    "version": "19.4.10",
+    "hash": "sha256-2Vi7P6hxneKjL1imLrVAOsWgX9d/kOudwUy20Xv9NTk="
   },
   "openmarket": {
     "version": "0.1.9",
