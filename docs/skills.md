@@ -14,7 +14,7 @@ Declared skills: 114.
 | Skill | Repository | Package path | Ref | Skill selector | Source |
 | --- | --- | --- | --- | --- | --- |
 | `ad-library-teardown` | https://github.com/ScrapeCreators/social-media-research-skills | `skills/ad-library-teardown` | `64ba7b4dea71e130d2712ffb6c1c1024b3b7c4b2` | — | [upstream](https://github.com/ScrapeCreators/social-media-research-skills/tree/64ba7b4dea71e130d2712ffb6c1c1024b3b7c4b2/skills/ad-library-teardown) |
-| `agent-desktop` | https://github.com/vercel-labs/agent-desktop | `skills/agent-desktop` | `v1.4.0` | — | [upstream](https://github.com/vercel-labs/agent-desktop/tree/v1.4.0/skills/agent-desktop) |
+| `agent-desktop` | https://github.com/vercel-labs/agent-desktop | `skills/agent-desktop` | `v1.4.1` | — | [upstream](https://github.com/vercel-labs/agent-desktop/tree/v1.4.1/skills/agent-desktop) |
 | `archify` | https://github.com/tt-a1i/archify | `archify` | `58ab0b98d2d0def8e49dced705c7b566936723ec` | — | [upstream](https://github.com/tt-a1i/archify/tree/58ab0b98d2d0def8e49dced705c7b566936723ec/archify) |
 | `architect` | https://github.com/cursor/plugins | `pstack/skills/architect` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/architect) |
 | `arena` | https://github.com/cursor/plugins | `pstack/skills/arena` | `b7b93c36be9bcc36a74db438e0fd385d660bc559` | — | [upstream](https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/pstack/skills/arena) |

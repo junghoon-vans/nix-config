@@ -1,5 +1,5 @@
 lockfile_version: '4'
-apm_version: 0.39.2
+apm_version: 0.40.0
 manifest_targets:
 - agent-skills
 dependencies:
@@ -2915,7 +2915,7 @@ dependencies:
   content_hash: sha256:32d753a7b9bf1e30dcabc38dc50bbf9bea92326b95e815dceff972de41b78549
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-05T22:14:01+00:00'
+  resolved_at: '2026-12-10T05:35:44+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2941,7 +2941,7 @@ dependencies:
   content_hash: sha256:ea05f2df96df5c9fc7e030288a6ea2def0515d0b23b5518462967e66342648a1
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-05T22:14:01+00:00'
+  resolved_at: '2026-12-10T05:35:44+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2965,7 +2965,7 @@ dependencies:
   content_hash: sha256:fd6b4bacaca773193541a23eb11a5ff12d6aee43b5264f604d6d3c5c5915b1c4
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-05T22:14:01+00:00'
+  resolved_at: '2026-12-10T05:35:44+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -2991,7 +2991,7 @@ dependencies:
   content_hash: sha256:df365d84ec7be6943e190822a6202fcd6e2c498e2952cca3393727166beb7ea6
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-05T22:14:01+00:00'
+  resolved_at: '2026-12-10T05:35:44+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3015,7 +3015,7 @@ dependencies:
   content_hash: sha256:82603e956fb49ccd04a0970f7bcff4305230dcb00fc55649cbc475d2d0d8cbb0
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-05T22:14:01+00:00'
+  resolved_at: '2026-12-10T05:35:44+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3039,7 +3039,7 @@ dependencies:
   content_hash: sha256:c82735d9f4cf89675ee8ecc08f71bdd464476b50e89de940e02c8de0be303414
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-05T22:14:01+00:00'
+  resolved_at: '2026-12-10T05:35:44+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -3069,7 +3069,7 @@ dependencies:
   content_hash: sha256:e43786117bb33f6bed7b75bddf4739a4bbe18cd67f370e19ffd4c652e0490ea6
   constraint: 1.2.1
   resolved_tag: 1.2.1
-  resolved_at: '2026-12-05T22:14:01+00:00'
+  resolved_at: '2026-12-10T05:35:44+00:00'
   carried_licenses:
   - path: LICENSE
     source: plugins/obsidian/LICENSE
@@ -4383,8 +4383,8 @@ dependencies:
 - repo_url: vercel-labs/agent-desktop
   name: agent-desktop
   host: github.com
-  resolved_commit: 43d839c169979447d3f2773193fc99e41ee7fcde
-  resolved_ref: v1.4.0
+  resolved_commit: e00ed7ab4b53e5dbbe2a01600783b33ca97fbd29
+  resolved_ref: v1.4.1
   version: unknown
   virtual_path: skills/agent-desktop
   is_virtual: true
@@ -4395,8 +4395,8 @@ dependencies:
   - .agents/skills/agent-desktop/SKILL.md
   deployed_file_hashes:
     .agents/skills/agent-desktop/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-    .agents/skills/agent-desktop/SKILL.md: sha256:6cf3f03c0525ce24757baa742eebf5a3b69b370ffa49a28041ae0bd993faba4a
-  content_hash: sha256:f565aa18ff425f4a50eeb2ba2b4f4ef9b7eb94020c3dc4044d7cbf5304119477
+    .agents/skills/agent-desktop/SKILL.md: sha256:845cbc6d6bb1b0f9cd2a8bf6ada7e8367d0364dab684101cf420ec902c8f9f91
+  content_hash: sha256:bd1fc85914121ca6934c7b7aab1fc567d2d7cc9ebb7d718eb7e879297f76f101
   carried_licenses:
   - path: LICENSE
     source: LICENSE
@@ -4730,7 +4730,7 @@ deployments:
   owners:
   - vercel-labs/agent-desktop/skills/agent-desktop
   active_owner: vercel-labs/agent-desktop/skills/agent-desktop
-  content_hash: sha256:6cf3f03c0525ce24757baa742eebf5a3b69b370ffa49a28041ae0bd993faba4a
+  content_hash: sha256:845cbc6d6bb1b0f9cd2a8bf6ada7e8367d0364dab684101cf420ec902c8f9f91
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/archify
