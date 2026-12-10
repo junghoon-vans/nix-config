@@ -11,8 +11,8 @@
     "source": "github",
     "repository": "ZedObaia/paseo-plugins",
     "directory": "plugins/resources",
-    "revision": "c196413daf6b7dd0f880678152e786bcd0e789e0",
-    "hash": "sha256-yhG3DrOMojpk/ad3jduhl9Tf1P0oOebLvtGWYhR7+Yw=",
+    "revision": "80807e59eda9f7e4b5726a941e689769b1111a6e",
+    "hash": "sha256-ewDHj6R7dlR/v7UL17y6QdKSpgKSyB4TJhwUtaE/Udg=",
     "enabled": true
   },
   "keep-awake": {
