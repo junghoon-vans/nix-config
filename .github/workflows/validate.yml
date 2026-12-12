@@ -106,12 +106,13 @@ jobs:
       - name: Test OpenAI model support and update behavior
         run: |
           python3 -B -m unittest discover -s scripts/updates -p 'test_*model*.py'
-      - name: Collect static OpenAI client support evidence
+      - name: Collect pinned client support and public Codex discovery evidence
         run: >-
           python3 -B scripts/updates/collect-model-support.py
           --root .
           --output "$RUNNER_TEMP/openai-model-support.json"
-      - name: Check changed refs against pinned static client support
+          --codex-discovery
+      - name: Check changed refs against pinned client support
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: >-
@@ -125,8 +126,11 @@ jobs:
         if: always()
         run: |
           {
-            printf '%s\n' '## OpenAI model static support evidence'
-            printf '%s\n' 'Static client support is not proof of live-account access or successful inference.'
+            if [[ -s "$RUNNER_TEMP/openai-model-check.md" ]]; then
+              cat "$RUNNER_TEMP/openai-model-check.md"
+            fi
+            printf '%s\n' '## OpenAI model support evidence'
+            printf '%s\n' 'Neither static support nor public Codex discovery proves live-account access or successful inference.'
             if [[ -s "$RUNNER_TEMP/openai-model-support.json" ]]; then
               cat "$RUNNER_TEMP/openai-model-support.json"
             else
@@ -283,7 +287,7 @@ jobs:
       - name: Require successful model support validation
         if: needs.model-support.result != 'success'
         run: |
-          printf '%s\n' 'OpenAI model static compatibility validation did not succeed.' >&2
+          printf '%s\n' 'OpenAI model compatibility validation did not succeed.' >&2
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require successful configuration validation
