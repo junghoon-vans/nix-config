@@ -6,7 +6,7 @@ modelRoles:
   task: openai-codex/gpt-6.1-terra:medium
   smol: openai-codex/gpt-6-luna:medium
   tiny: openai-codex/gpt-6-luna:low
-  slow: openai-codex/gpt-6.2-astra:low
+  slow: openai-codex/gpt-6.3-astra:low
   frontend: anthropic/claude-sonnet-5-5:high
   frontend_deep: anthropic/claude-opus-5-5:medium
 task:
