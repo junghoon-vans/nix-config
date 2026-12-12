@@ -579,7 +579,10 @@ def bind_pinned_sources(root, sources, test_only_fixtures=False):
         if source.get("pin_revision") != pin:
             raise ValueError(f"{client}: catalog does not match repository pin")
         revision = source["revision"]
-        allowed_kinds = {"static-catalog", "static-catalog+compat"} if client == "omp" else {"static-catalog"}
+        allowed_kinds = {
+            "omp": {"static-catalog", "static-catalog+compat"},
+            "hermes": {"static-catalog", "static-catalog+codex-metadata"},
+        }[client]
         if (source["kind"] not in allowed_kinds or not re.fullmatch(r"[0-9a-f]{40}", revision)
                 or (client == "hermes" and revision != pin)
                 or source["url"] != f"https://raw.githubusercontent.com/{repo}/{revision}/{path}"):
@@ -595,7 +598,16 @@ def bind_pinned_sources(root, sources, test_only_fixtures=False):
                     or source.get("compat_revision") != revision
                     or source.get("compat_url") != f"https://raw.githubusercontent.com/{repo}/{revision}/{compat_path}"
                     or set(catalog_models) | set(compatibility_models) != source["models"]):
-                raise ValueError("omp: invalid compatibility catalog provenance")
+                raise ValueError(f"omp: invalid compatibility catalog provenance")
+        if source["kind"] == "static-catalog+codex-metadata":
+            catalog_models = source.get("catalog_models")
+            metadata_models = source.get("metadata_models")
+            for field, models in (("catalog_models", catalog_models), ("metadata_models", metadata_models)):
+                if not isinstance(models, list) or not models or any(not isinstance(model, str) or not model for model in models):
+                    raise ValueError(f"hermes: invalid {field} in Codex evidence")
+            if (source.get("metadata_url") != f"https://raw.githubusercontent.com/{repo}/{revision}/agent/model_metadata.py"
+                    or set(catalog_models) | set(metadata_models) != source["models"]):
+                raise ValueError("hermes: invalid Codex metadata provenance")
         bound_sources[client] = source
 
     paseo = bound_sources.get("paseo")
@@ -929,6 +941,8 @@ def _report(root, sources, errors, references, support, support_gaps, replacemen
                 f"; compatibility tier (static provider rules): {source['compat_url']} "
                 f"(pinned revision `{source['compat_revision']}`)"
             )
+        if source["client"] == "hermes" and source["kind"] == "static-catalog+codex-metadata":
+            details = f"; Codex OAuth metadata: {source['metadata_url']} (same pinned Hermes revision)"
         if source["client"] == "paseo" and source["kind"] == "static-transport":
             provenance = source["provenance"]
             details = (

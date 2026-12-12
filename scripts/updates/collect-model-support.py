@@ -22,6 +22,7 @@ import urllib.request
 OMP_PATH = "packages/catalog/src/models.json"
 OMP_COMPAT_PATH = "packages/catalog/src/compat/rules/providers/openai-codex.kdl"
 HERMES_PATH = "hermes_cli/codex_models.py"
+HERMES_METADATA_PATH = "agent/model_metadata.py"
 PROVIDER = "openai-codex"
 TIMEOUT = 15
 MAX_BYTES = 16 * 1024 * 1024
@@ -210,8 +211,8 @@ def parse_omp_compat(text):
     return sorted(ids), dynamic == [True]
 
 
-def parse_hermes(text):
-    """Read only the literal DEFAULT_CODEX_MODELS assignment; never execute Python."""
+def _hermes_assignment(text, name):
+    """Read one unmodified top-level assignment without executing upstream code."""
     tree = ast.parse(text)
     assignments = []
     for statement in tree.body:
@@ -221,12 +222,12 @@ def parse_hermes(text):
             targets, value = statement.targets, statement.value
         else:
             continue
-        if any(isinstance(t, ast.Name) and t.id == "DEFAULT_CODEX_MODELS" for t in targets):
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets):
             if len(targets) != 1:
                 raise ValueError("aliased Hermes catalog assignment")
             assignments.append((targets[0], value))
     if len(assignments) != 1:
-        raise ValueError("expected one literal DEFAULT_CODEX_MODELS assignment")
+        raise ValueError(f"expected one literal {name} assignment")
     target, value = assignments[0]
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and node.id == target.id and isinstance(node.ctx, (ast.Store, ast.Del)) and node is not target:
@@ -235,9 +236,26 @@ def parse_hermes(text):
             raise ValueError("mutated Hermes catalog")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id == target.id:
             raise ValueError("method call on Hermes catalog; mutation ambiguous")
+    return value
+
+
+def parse_hermes(text):
+    value = _hermes_assignment(text, "DEFAULT_CODEX_MODELS")
     if not isinstance(value, ast.List) or any(not isinstance(v, ast.Constant) or not isinstance(v.value, str) for v in value.elts):
         raise ValueError("Hermes catalog is not a literal string list")
     return model_ids([v.value for v in value.elts])
+
+
+def parse_hermes_codex_metadata(text):
+    """Exact Codex OAuth slugs recognized by Hermes, not its anonymous picker defaults."""
+    value = _hermes_assignment(text, "_CODEX_OAUTH_CONTEXT_FALLBACK")
+    if not isinstance(value, ast.Dict) or any(
+        not isinstance(key, ast.Constant) or not isinstance(window, ast.Constant)
+        or type(window.value) is not int or window.value <= 0
+        for key, window in zip(value.keys, value.values)
+    ):
+        raise ValueError("Hermes Codex OAuth metadata is not a literal context-window table")
+    return model_ids([key.value for key in value.keys])
 
 
 def fetch(url):
@@ -304,6 +322,16 @@ def collect(root, fixture_dir=None, include_codex_discovery=False):
                 row["models"] = sorted(set(row["catalog_models"]) | set(row["compatibility_models"]))
                 if fixture_dir is None:
                     row["kind"] = "static-catalog+compat"
+            else:
+                metadata_url = f"https://raw.githubusercontent.com/{repo}/{revision}/{HERMES_METADATA_PATH}"
+                metadata_local = fixture_dir / client / HERMES_METADATA_PATH if fixture_dir is not None else None
+                metadata_text = metadata_local.read_text() if metadata_local is not None else fetch(metadata_url)
+                row["catalog_models"] = row["models"]
+                row["metadata_models"] = parse_hermes_codex_metadata(metadata_text)
+                row["metadata_url"] = metadata_local.resolve().as_uri() if metadata_local is not None else metadata_url
+                row["models"] = sorted(set(row["catalog_models"]) | set(row["metadata_models"]))
+                if fixture_dir is None:
+                    row["kind"] = "static-catalog+codex-metadata"
         except (OSError, ValueError, KeyError, TypeError, SyntaxError, RecursionError) as error:
             message = f"{client}: static source unavailable or ambiguous: {error}"
             evidence["errors"].append(message)

@@ -125,6 +125,30 @@ class ModelSelectionTests(unittest.TestCase):
             for path, text in self.before.items():
                 self.assertEqual((self.root / path).read_text(), text)
 
+    def test_hermes_codex_metadata_requires_the_same_revision_and_exact_union(self):
+        hermes = self.data["sources"][1]
+        metadata_url = f"https://raw.githubusercontent.com/NousResearch/hermes-agent/{'a' * 40}/agent/model_metadata.py"
+        hermes.update(
+            kind="static-catalog+codex-metadata",
+            catalog_models=self.models[:1],
+            metadata_models=self.models[1:],
+            metadata_url=metadata_url,
+        )
+        for mismatch in (
+            {"metadata_url": metadata_url.replace("a" * 40, "b" * 40)},
+            {"metadata_models": self.models[2:]},
+        ):
+            with self.subTest(mismatch=mismatch):
+                original = hermes.copy()
+                hermes.update(mismatch)
+                with self.assertRaisesRegex(ValueError, "invalid Codex metadata provenance"):
+                    self.run_update()
+                hermes.update(original)
+
+        changed, _ = self.run_update()
+        self.assertIn(self.root / "modules/hermes.nix", changed)
+        self.assertIn('model = "gpt-6.10-terra"', (self.root / "modules/hermes.nix").read_text())
+
     def test_missing_hermes_support_does_not_block_other_consumers(self):
         self.data["sources"] = [source for source in self.data["sources"] if source["client"] != "hermes"]
         changed, report = self.run_update()

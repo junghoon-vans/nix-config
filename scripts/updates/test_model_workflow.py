@@ -150,7 +150,17 @@ class ModelUpdateWorkflowTests(unittest.TestCase):
 
         write(MODEL_PATHS[0], "modelRoles:\n  default: openai-codex/gpt-6-sol:high\n")
         write(MODEL_PATHS[1], '{"daemon":{"agentProfiles":[{"id":"main","provider":"omp","model":"openai-codex/gpt-6-sol:low"}]}}')
-        hermes = 'backends.model_map = { options = [ { name = "native"; provider = "openai-codex"; model = "gpt-6-sol"; } ]; };\n'
+        hermes = '''
+hermesConfig = yaml.generate "hermes-config.nix.yaml" {
+  model = { provider = "openai-codex"; default = cfg.model; };
+  delegation.backends.model_map = {
+    options = [ { name = "deep"; provider = "openai-codex"; inherit (cfg) model; } ];
+  };
+};
+options.workstation.hermes = {
+  model = lib.mkOption { default = "gpt-6-sol"; };
+};
+'''
         write(MODEL_PATHS[2], hermes)
         pins = '{"omp":{"version":"18.22.1","hash":"preserve"}}'
         write("release-pins.json", pins)
@@ -167,6 +177,8 @@ class ModelUpdateWorkflowTests(unittest.TestCase):
               'provider "openai-codex" { models "gpt-6.2-sol" {} }')
         write("fixtures/hermes/hermes_cli/codex_models.py",
               'DEFAULT_CODEX_MODELS = ["gpt-6-sol"]')
+        write("fixtures/hermes/agent/model_metadata.py",
+              '_CODEX_OAUTH_CONTEXT_FALLBACK = {"gpt-6.2-sol": 500_000}')
         self.git(self.repo, "add", "--all")
         self.git(self.repo, "commit", "-m", "structured model fixture")
         evidence = self.root / "evidence.json"
@@ -206,7 +218,11 @@ class ModelUpdateWorkflowTests(unittest.TestCase):
         self.assertIn("NOT VERIFIED", calls)
         self.assertIn("`omp`: `gpt-6-sol` → `gpt-6.2-sol`", calls)
         self.assertIn("`paseo`: `gpt-6-sol` → `gpt-6.2-sol`", calls)
-        self.assertIn("hermes: gpt-6-sol → gpt-6.2-sol: blocked by hermes", calls)
+        self.assertIn("`hermes`: `gpt-6-sol` → `gpt-6.2-sol`", calls)
+        self.assertEqual(
+            self.git(self.root, f"--git-dir={self.origin}", "show", f"{BRANCH}:{MODEL_PATHS[2]}"),
+            hermes.replace('default = "gpt-6-sol"', 'default = "gpt-6.2-sol"').strip(),
+        )
         self.assertNotIn("auto-merge", calls.lower())
 
     def test_existing_open_pr_is_updated_instead_of_duplicated(self):
