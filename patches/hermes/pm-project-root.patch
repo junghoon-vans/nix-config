@@ -8,6 +8,24 @@
 +    # pinned source for PM snapshots; checkouts and generated trees own theirs.
 +    return root if (root / "pyproject.toml").is_file() else Path("@hermesSource@")
 
+--- a/pm/install.py
++++ b/pm/install.py
+@@ -1193,7 +1193,13 @@
+     lockfile = _lockfile()
+     facts = _facts()
+     target = current_target()
+-    for name in lockfile.names():
++    # The packaged runtime owns its tools even when PM uses the pinned
++    # source to build a writable plugin generation. Still check that venv.
++    from hermes_cli.steward import sealed_steward
++
++    root = paths.repo_root()
++    nix_owns_tools = root == Path("@hermesSource@") and sealed_steward(root) == "nix"
++    for name in () if nix_owns_tools else lockfile.names():
+         try:
+             package = get_package(name)
+         except KeyError:
+
 --- a/pm/workspace.py
 +++ b/pm/workspace.py
 @@ -134 +134,2 @@

@@ -49,7 +49,7 @@ let
             src = args.pythonSrc;
             patches = [ ../patches/hermes/pm-project-root.patch ];
             postPatch = ''
-              substituteInPlace pm/paths.py \
+              substituteInPlace pm/paths.py pm/install.py \
                 --replace-fail '@hermesSource@' '${inputs.hermes-agent.outPath}'
             '';
           };

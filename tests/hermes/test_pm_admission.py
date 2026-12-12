@@ -17,6 +17,18 @@ class ToolBoundaryReached(Exception):
 
 
 class PackagedPluginAdmission(unittest.TestCase):
+    def test_nix_tools_do_not_drift_when_pm_has_a_local_store(self):
+        from pm.install import drift
+
+        with tempfile.TemporaryDirectory(prefix="hermes-pm-tools-") as temporary:
+            root = Path(temporary)
+            store = root / "tools"
+            store.mkdir()
+            (store / "facts.json").write_text("{}")
+            with patch.dict(os.environ, HOME=str(root), HERMES_REAL_HOME=str(root),
+                            HERMES_HOME=str(root / ".hermes"), HERMES_RUNTIME_DIR=str(store)):
+                self.assertEqual(drift(include_venv=False), {})
+
     def test_admission_reaches_tool_boundary_with_complete_core_inputs(self):
         with tempfile.TemporaryDirectory(prefix="hermes-pm-admission-") as temporary:
             root = Path(temporary)
