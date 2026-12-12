@@ -925,11 +925,9 @@ atexit.register(_record_runtime)
         from types import SimpleNamespace
 
         import model_tools
-        from hermes_cli.tools_config import _get_platform_tools
-        from tools.mcp import client as mcp_tool
-        from tools.mcp.config import _interpolate_env_vars
-        from tools.mcp.registration import _register_server_tools
-        from tools.mcp.scope import _server_key
+        from tools.mcp import register_mcp_servers
+        from tools.mcp.transport import _interpolate_env_vars
+        from tools.toolsets import _get_platform_tools
 
         expected_native_tools = {
             "notion": (
@@ -1113,7 +1111,7 @@ atexit.register(_record_runtime)
 
         fake_servers = {}
         for name, tool_names in discovered_tools.items():
-            fake_server = SimpleNamespace(
+            fake_servers[name] = SimpleNamespace(
                 name=name,
                 tool_timeout=30,
                 session=SimpleNamespace(),
@@ -1130,9 +1128,6 @@ atexit.register(_record_runtime)
                     for tool in tool_names
                 ],
             )
-            key = _server_key(name)
-            mcp_tool._servers[key] = fake_server
-            fake_servers[name] = fake_server
 
         allowed_resource_tools = {
             "mcp__notion__list_resources",
@@ -1140,20 +1135,21 @@ atexit.register(_record_runtime)
         }
         expected_mcp_tools = set().union(*expected_registered_tools.values())
         expected_mcp_tools |= allowed_resource_tools
-        for name, server_config in servers.items():
-            with patch("tools.mcp.registration._write_schema_cache"):
-                registered = set(
-                    _register_server_tools(name, fake_servers[name], server_config)
-                )
-            allowed = set(expected_registered_tools[name])
-            if name == "notion":
-                allowed |= allowed_resource_tools
-            self.assertEqual(registered, allowed, f"{name} MCP registration policy")
-            if name in excluded_registered_tools:
-                self.assertTrue(
-                    excluded_registered_tools[name].isdisjoint(registered),
-                    f"{name} exposed a mutation tool",
-                )
+        # Replace only the network connection; Hermes still adopts each server
+        # and applies its own registration policy to the discovered tools.
+        with patch(
+            "tools.mcp.manager._connect_server",
+            side_effect=lambda name, config: fake_servers[name],
+        ) as connect:
+            registered = set(register_mcp_servers(servers))
+        self.assertCountEqual(
+            [call.args[0] for call in connect.await_args_list], servers
+        )
+        for name, excluded in excluded_registered_tools.items():
+            self.assertTrue(
+                excluded.isdisjoint(registered), f"{name} exposed a mutation tool"
+            )
+        self.assertEqual(registered, expected_mcp_tools)
 
         selection_config = {
             **self.config,
