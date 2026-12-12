@@ -41,8 +41,8 @@
     "hash": "sha256-pA5BKl71JD+udzHndCOG3j79wPeUF47+IAkVyzmnyZA="
   },
   "paseo": {
-    "version": "0.21.0",
-    "hash": "sha256-SEp8lOAD6BnbnfLg79+V4vvDQcIfX8ou6iRj3AACUaU="
+    "version": "0.21.1",
+    "hash": "sha256-8XD7FEyApotNijHf+zhb6DQT/7UuJ1JYAFChMbFCMLM="
   },
   "sem": {
     "version": "0.29.1",
