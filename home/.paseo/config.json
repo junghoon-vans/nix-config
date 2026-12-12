@@ -43,9 +43,9 @@
       },
       {
         "id": "agent_profile_mtrzdrhx_u53wbn92zos",
-        "name": "GPT-6.2 ASTRA · low",
+        "name": "GPT-6.3 ASTRA · low",
         "provider": "omp",
-        "model": "openai-codex/gpt-6.2-astra",
+        "model": "openai-codex/gpt-6.3-astra",
         "modeId": "full",
         "thinkingOptionId": "low"
       },
