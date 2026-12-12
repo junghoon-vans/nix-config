@@ -125,6 +125,21 @@ _FORWARD_COMPAT_TEMPLATE_MODELS = [("gpt-99-sol", ("gpt-6-sol",))]
             with self.subTest(source=source), self.assertRaises(ValueError):
                 collector.parse_hermes(source)
 
+    def test_hermes_codex_metadata_ignores_direct_api_and_rejects_ambiguous_rows(self):
+        source = '''
+OPENAI_CONTEXT = {"gpt-99-sol": 1_000_000}
+_CODEX_OAUTH_CONTEXT_FALLBACK: dict[str, int] = {"gpt-6.2-sol": 500_000}
+'''
+        self.assertEqual(collector.parse_hermes_codex_metadata(source), ["gpt-6.2-sol"])
+        for invalid in (
+            source.replace('"gpt-6.2-sol": 500_000', '**OPENAI_CONTEXT'),
+            source.replace("500_000", "False"),
+            source + '\n_CODEX_OAUTH_CONTEXT_FALLBACK["gpt-99-sol"] = 500_000',
+            source.replace("500_000", '500_000, "gpt-6.2-sol": 600_000'),
+        ):
+            with self.subTest(source=invalid), self.assertRaises(ValueError):
+                collector.parse_hermes_codex_metadata(invalid)
+
     def test_fixture_cli_emits_nonproduction_evidence_and_missing_source_error(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
