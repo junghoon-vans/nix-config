@@ -269,7 +269,7 @@ class ModelSelectionTests(unittest.TestCase):
         self.assertIn("gpt-6.10-terra", self.body.read_text())
         self.assertIn("NOT VERIFIED", self.body.read_text())
 
-    def test_check_base_ref_ignores_unchanged_gaps_but_rejects_new_unsupported_id(self):
+    def commit_fixture_base(self):
         for args in (
             ["init", "--initial-branch=main"],
             ["add", "--force", "."],
@@ -277,6 +277,9 @@ class ModelSelectionTests(unittest.TestCase):
              "-c", "commit.gpgsign=false", "commit", "-m", "fixture"],
         ):
             subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, timeout=10)
+
+    def test_check_base_ref_ignores_unchanged_gaps_but_rejects_new_unsupported_id(self):
+        self.commit_fixture_base()
         changed, _ = self.run_update(check=True, base_ref="HEAD")
         self.assertEqual(changed, {})
         path = "home/.omp/agent/config.yml"
@@ -288,6 +291,101 @@ class ModelSelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lack exact static support"):
             self.run_update(check=True, base_ref="HEAD")
         self.assertEqual((self.root / path).read_text(), unsupported)
+
+    def _with_codex_discovery(self):
+        omp = next(row for row in self.data["sources"] if row["client"] == "omp")
+        omp.update(
+            kind="static-catalog+compat", catalog_models=omp["models"], compatibility_models=[],
+            compat_revision=omp["revision"],
+            compat_url=f"https://raw.githubusercontent.com/can1357/oh-my-pi/{omp['revision']}"
+            "/packages/catalog/src/compat/rules/providers/openai-codex.kdl",
+            dynamic_discovery=True,
+        )
+        sha = "b" * 40
+        self.data["codex_discovery"] = {
+            "tag": "rust-v0.177.3", "revision": sha, "models": ["gpt-6.12-terra"],
+            "url": f"https://raw.githubusercontent.com/openai/codex/{sha}/codex-rs/models-manager/models.json",
+        }
+        return omp
+
+    def test_check_warns_for_opt_in_but_automation_never_promotes_dynamic_models(self):
+        self._with_codex_discovery()
+        path = "home/.omp/agent/config.yml"
+        changed, _ = self.run_update()
+        self.assertIn("default: 'openai-codex/gpt-6.10-terra:high'", changed[self.root / path])
+        self.write(path, self.before[path])
+        paseo = "home/.paseo/config.json"
+        self.write(paseo, self.before[paseo])
+        self.commit_fixture_base()
+        self.write(path, self.before[path] + "  slow: openai-codex/gpt-6.12-terra:low\n")
+        self.write(paseo, self.before[paseo].replace("gpt-6.9-terra", "gpt-6.12-terra"))
+        changed, report = self.run_update(check=True, base_ref="HEAD")
+        self.assertFalse(changed)
+        text = "\n".join(report)
+        self.assertIn("`gpt-6.12-terra` (omp, `modelRoles.slow`)", text)
+        self.assertIn("`gpt-6.12-terra` (paseo, `agentProfiles.main.model`)", text)
+        self.assertIn(self.data["codex_discovery"]["url"], text)
+        self.assertIn("NOT VERIFIED", text)
+
+    def test_check_rejects_dynamic_for_default_delegation_and_provider_defaults(self):
+        self._with_codex_discovery()
+        self.commit_fixture_base()
+        omp_path = "home/.omp/agent/config.yml"
+        for config in (
+            self.before[omp_path].replace("gpt-6.9-terra", "gpt-6.12-terra", 1),
+            "modelRoles:\n  default: [openai-codex/gpt-6.12-terra, openai-codex/gpt-6.9-terra]\n",
+            self.before[omp_path] + "task:\n  agentModelOverrides:\n    task: openai-codex/gpt-6.12-terra\n",
+        ):
+            with self.subTest(config=config):
+                self.write(omp_path, config)
+                with self.assertRaisesRegex(ValueError, r"gpt-6.12-terra \(omp, requires omp\)"):
+                    self.run_update(check=True, base_ref="HEAD")
+
+        self.write(omp_path, self.before[omp_path])
+        paseo_path = "home/.paseo/config.json"
+        self.write(paseo_path, json.dumps({"agents": {"providers": {"omp": {"additionalModels": [
+            {"id": "openai-codex/gpt-6.12-terra", "isDefault": True},
+        ]}}}}))
+        with self.assertRaisesRegex(ValueError, r"gpt-6.12-terra \(paseo, requires omp\)"):
+            self.run_update(check=True, base_ref="HEAD")
+
+        self.write(paseo_path, self.before[paseo_path])
+        slow = self.before[omp_path] + "  slow: openai-codex/gpt-6.12-terra:low\n"
+        self.write(omp_path, slow)
+        self.commit_fixture_base()
+        self.write(omp_path, slow + 'task:\n  agentModelOverrides:\n    task: "@slow"\n')
+        with self.assertRaisesRegex(ValueError, r"gpt-6.12-terra \(omp, requires omp\)"):
+            self.run_update(check=True, base_ref="HEAD")
+
+    def test_check_requires_exact_codex_slug_and_both_pinned_transport_proofs(self):
+        omp = self._with_codex_discovery()
+        path = "home/.paseo/config.json"
+        self.write(path, self.before[path].replace("gpt-6.9-terra", "gpt-6.12-terra"))
+        official = self.data["codex_discovery"]
+        self.data["codex_discovery"] = {**official, "models": ["gpt-6.12-terra-wm"]}
+        with self.assertRaisesRegex(ValueError, "exact ID is not listed"):
+            self.run_update(check=True)
+
+        self.data["codex_discovery"] = {**official, "url": "https://example.invalid/models.json"}
+        with self.assertRaisesRegex(ValueError, "invalid Codex catalogue provenance"):
+            self.run_update(check=True)
+
+        self.data["codex_discovery"] = {"error": "release download unavailable"}
+        with self.assertRaisesRegex(ValueError, "release download unavailable"):
+            self.run_update(check=True)
+        self.write(path, self.before[path])
+        self.run_update(check=True)  # An unavailable optional source cannot fail a static pass.
+
+        self.write(path, self.before[path].replace("gpt-6.9-terra", "gpt-6.12-terra"))
+        self.data["codex_discovery"] = official
+        omp["dynamic_discovery"] = False
+        with self.assertRaisesRegex(ValueError, "paseo, requires omp"):
+            self.run_update(check=True)
+
+        omp["dynamic_discovery"] = True
+        self.data["errors"].append("paseo: pinned transport unavailable")
+        with self.assertRaisesRegex(ValueError, "pinned transport unavailable"):
+            self.run_update(check=True)
 
 
 if __name__ == "__main__":

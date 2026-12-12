@@ -8,6 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
+import codex_discovery
 import paseo_support
 import yaml
 
@@ -31,7 +32,7 @@ TARGETS = {
 
 class ModelReference:
     def __init__(self, path, location, start, end, value, model_id, prefix, suffix,
-                 client, encode, display_token=None):
+                 client, encode, display_token=None, opt_in=False):
         self.path = path
         self.location = location
         self.start = start
@@ -43,6 +44,7 @@ class ModelReference:
         self.client = client
         self.encode = encode
         self.display_token = display_token
+        self.opt_in = opt_in
 
     def replacement(self, model_id):
         return self.encode(self.prefix + model_id + self.suffix)
@@ -102,6 +104,24 @@ def _yaml_mapping_entries(node):
     ]
 
 
+def _uses_slow_alias(document):
+    # An alias can put slow on a default or delegated path without changing its ID.
+    stack = [document]
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        if isinstance(node, yaml.ScalarNode) and node.value.partition(":")[0].strip() == "@slow":
+            return True
+        if isinstance(node, yaml.MappingNode):
+            stack.extend(value for _key, value in node.value)
+        elif isinstance(node, yaml.SequenceNode):
+            stack.extend(node.value)
+    return False
+
+
 def _collect_omp_yaml(path, text):
     try:
         document = yaml.compose(text)
@@ -112,18 +132,31 @@ def _collect_omp_yaml(path, text):
         raise ValueError(f"{path}: expected one modelRoles mapping")
 
     references = []
+    allow_opt_in = not _uses_slow_alias(document)
+
+    def add_scalar(location, value, opt_in):
+        if isinstance(value, yaml.ScalarNode) and (parts := _reference_parts(value.value, "omp")):
+            model_id, prefix, suffix = parts
+            start, end = value.start_mark.index, value.end_mark.index
+            references.append(ModelReference(
+                path, location, start, end, value.value, model_id, prefix, suffix,
+                "omp", _yaml_scalar_encoder(text[start:end]), opt_in=opt_in,
+            ))
+
     for role, value in _yaml_mapping_entries(role_nodes[0]):
-        if not isinstance(value, yaml.ScalarNode):
-            continue
-        parts = _reference_parts(value.value, "omp")
-        if parts is None:
-            continue
-        model_id, prefix, suffix = parts
-        raw_token = text[value.start_mark.index:value.end_mark.index]
-        references.append(ModelReference(
-            path, ("modelRoles", role), value.start_mark.index, value.end_mark.index,
-            value.value, model_id, prefix, suffix, "omp", _yaml_scalar_encoder(raw_token),
-        ))
+        location = ("modelRoles", role)
+        opt_in = allow_opt_in and role == "slow"
+        if isinstance(value, yaml.SequenceNode):
+            for index, member in enumerate(value.value):
+                add_scalar((*location, str(index)), member, opt_in)
+        else:
+            add_scalar(location, value, opt_in)
+    for key, task in _yaml_mapping_entries(document):
+        if key == "task":
+            for setting, overrides in _yaml_mapping_entries(task):
+                if setting == "agentModelOverrides":
+                    for agent, value in _yaml_mapping_entries(overrides):
+                        add_scalar(("task", setting, agent), value, False)
     return references
 
 
@@ -265,6 +298,7 @@ def _collect_paseo_json(path, text):
             path, location, start, end, value, model_id, prefix, suffix, "paseo",
             lambda replacement: json.dumps(replacement, ensure_ascii=False),
             display_token=tokens.get(token_path[:-1] + (display_key,)),
+            opt_in=location[0] == "agentProfiles",
         ))
     return references
 
@@ -557,7 +591,8 @@ def bind_pinned_sources(root, sources, test_only_fixtures=False):
             for field, models in (("catalog_models", catalog_models), ("compatibility_models", compatibility_models)):
                 if not isinstance(models, list) or any(not isinstance(model, str) or not model for model in models):
                     raise ValueError(f"omp: invalid {field} in compatibility catalog")
-            if (source.get("compat_revision") != revision
+            if (type(source.get("dynamic_discovery", False)) is not bool
+                    or source.get("compat_revision") != revision
                     or source.get("compat_url") != f"https://raw.githubusercontent.com/{repo}/{revision}/{compat_path}"
                     or set(catalog_models) | set(compatibility_models) != source["models"]):
                 raise ValueError("omp: invalid compatibility catalog provenance")
@@ -652,12 +687,13 @@ def _read_base(root, base_ref, paths):
 
 def _changed_references(root, current_references, base_references):
     base = {
-        (reference.path.relative_to(root).as_posix(), reference.location): reference.model_id
+        (reference.path.relative_to(root).as_posix(), reference.location): (reference.model_id, reference.opt_in)
         for reference in base_references
     }
     return [
         reference for reference in current_references
-        if base.get((reference.path.relative_to(root).as_posix(), reference.location)) != reference.model_id
+        if base.get((reference.path.relative_to(root).as_posix(), reference.location))
+        != (reference.model_id, reference.opt_in)
     ]
 
 
@@ -667,6 +703,50 @@ def _status_for(model_id, client, support, support_gaps):
     if model_id not in support[client]:
         return "not listed by the pinned static support source"
     return None
+
+
+def _check_support(references, support, support_gaps, sources, codex_source):
+    omp_dynamic = any(
+        row["kind"] == "static-catalog+compat" and row.get("dynamic_discovery") is True
+        for row in _sources_for(sources, "omp", "support")
+    )
+    codex_models = None
+    discovery_error = None
+    warnings = []
+    failures = []
+    for reference in references:
+        clients = ("paseo", "omp") if reference.client == "paseo" else (reference.client,)
+        gaps = [(client, status) for client in clients
+                if (status := _status_for(reference.model_id, client, support, support_gaps))]
+        if not gaps:
+            continue
+        # Existing pinned OMP and (for Paseo) external transport proof must
+        # have succeeded; only absence of this exact ID is eligible.
+        if reference.opt_in and omp_dynamic and all(client in support for client in clients):
+            if codex_models is None:
+                codex_models = set()
+                try:
+                    if isinstance(codex_source, dict) and codex_source.get("error"):
+                        raise ValueError(codex_source["error"])
+                    if codex_source is None:
+                        raise ValueError("public Codex catalogue evidence unavailable")
+                    codex_models = codex_discovery.validate(codex_source)
+                except (ValueError, KeyError, TypeError) as error:
+                    discovery_error = str(error)
+            if reference.model_id in codex_models:
+                warnings.append(
+                    f"`{reference.model_id}` ({reference.client}, `{'.'.join(reference.location)}`): "
+                    f"not in the pinned static list; listed in [Codex {codex_source['tag']}]({codex_source['url']}) "
+                    "and eligible for runtime discovery."
+                )
+                continue
+            reason = discovery_error or "exact ID is not listed in the public Codex release catalogue"
+            gaps.append(("public Codex discovery", reason))
+        failures.extend(f"{reference.model_id} ({reference.client}, requires {client}): {status}"
+                        for client, status in gaps)
+    if failures:
+        raise ValueError("changed configured model IDs lack exact static support: " + "; ".join(failures))
+    return warnings
 
 
 def _updates_for(references, support, support_gaps, discovery, discovery_gaps):
@@ -795,11 +875,16 @@ def _unsupported_current(references, support, support_gaps):
     return gaps
 
 
-def _report(root, sources, errors, references, support, support_gaps, replacements, blocked, check, base_ref):
+def _report(root, sources, errors, references, support, support_gaps, replacements, blocked, check, base_ref,
+            discovery_warnings):
     report = ["## OpenAI model support updates", ""]
     if check:
         scope = f"changed or newly added references from `{base_ref}`" if base_ref else "all configured references"
         report.extend([f"Check mode validated {scope}; no configuration files were changed.", ""])
+        if discovery_warnings:
+            report.extend(["Warnings: opt-in models require runtime discovery", ""])
+            report.extend(f"- {warning}" for warning in discovery_warnings)
+            report.append("")
     elif replacements:
         report.extend(["Configured model updates:", ""])
         report.extend(f"- `{client}`: `{old}` → `{new}`" for (client, old), new in sorted(replacements.items()))
@@ -820,7 +905,7 @@ def _report(root, sources, errors, references, support, support_gaps, replacemen
 
     current_gaps = _unsupported_current(references, support, support_gaps)
     if current_gaps:
-        report.extend(["Current static-support gaps (advisory unless this reference changed in check mode):", ""])
+        report.extend(["Current static-support gaps:", ""])
         report.extend(f"- {gap}" for gap in current_gaps)
         report.append("")
     if blocked:
@@ -869,8 +954,7 @@ def _report(root, sources, errors, references, support, support_gaps, replacemen
         report.append(f"- `{client}` support: {reason}")
     report.extend([
         "",
-        "This is static client-support evidence only. Live account availability and inference behavior were NOT VERIFIED.",
-        "Compatibility-tier support is not account availability or inference verification.",
+        "Live account availability and inference behavior were NOT VERIFIED.",
         "Review the configuration diff and manually merge after validation.",
     ])
     return report
@@ -901,16 +985,11 @@ def update(root, evidence_path, body_file, check=False, base_ref=None, now=None,
     support, support_gaps = _support_sets(sources, source_errors, required_clients)
     discovery, discovery_gaps = _discovery_sets(sources, source_errors, required_clients)
 
+    discovery_warnings = []
     if check:
-        failures = []
-        for reference in relevant_references:
-            clients = ("paseo", "omp") if reference.client == "paseo" else (reference.client,)
-            for client in clients:
-                status = _status_for(reference.model_id, client, support, support_gaps)
-                if status:
-                    failures.append(f"{reference.model_id} ({reference.client}, requires {client}): {status}")
-        if failures:
-            raise ValueError("changed configured model IDs lack exact static support: " + "; ".join(failures))
+        discovery_warnings = _check_support(
+            relevant_references, support, support_gaps, sources, evidence.get("codex_discovery"),
+        )
         replacements, blocked = {}, []
     else:
         replacements, blocked = _updates_for(references, support, support_gaps, discovery, discovery_gaps)
@@ -925,7 +1004,7 @@ def update(root, evidence_path, body_file, check=False, base_ref=None, now=None,
 
     report = _report(
         root, sources, source_errors, references, support, support_gaps,
-        replacements, blocked, check, base_ref_names,
+        replacements, blocked, check, base_ref_names, discovery_warnings,
     )
     if test_only_fixtures:
         report.insert(0, "NONPRODUCTION: test-only fixture evidence; do not publish or merge.\n")

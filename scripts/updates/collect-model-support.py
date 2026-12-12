@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+import codex_discovery
 import paseo_support
 import urllib.error
 import urllib.request
@@ -120,7 +121,7 @@ def parse_omp(text):
 
 
 def parse_omp_compat(text):
-    """Read exact direct provider selectors, never expand globs or class rules.
+    """Read exact direct provider selectors and the dynamic discovery policy.
 
     This deliberately limited KDL reader accepts the packaged rule syntax only.
     Comments, nested selectors and property strings are not discovery evidence.
@@ -186,7 +187,14 @@ def parse_omp_compat(text):
     if header != [("bare", "provider"), ("string", json.dumps(PROVIDER))] or children is None:
         raise ValueError("unexpected OMP compatibility provider")
     ids = set()
+    dynamic = []
     for header, body in children:
+        if header[0][1] == "dynamic-models-authoritative":
+            if (len(header) != 2 or header[1] not in (("bare", "#true"), ("bare", "#false"))
+                    or body is not None):
+                raise ValueError("invalid OMP dynamic discovery policy")
+            dynamic.append(header[1][1] == "#true")
+            continue
         if header[0][1] != "models":
             continue
         if len(header) < 2 or body is None or any(kind != "string" for kind, _ in header[1:]):
@@ -197,7 +205,9 @@ def parse_omp_compat(text):
                 continue
             model_ids([model])
             ids.add(model)
-    return sorted(ids)
+    if len(dynamic) > 1:
+        raise ValueError("ambiguous OMP dynamic discovery policy")
+    return sorted(ids), dynamic == [True]
 
 
 def parse_hermes(text):
@@ -240,7 +250,7 @@ def fetch(url):
     return payload.decode("utf-8")
 
 
-def collect(root, fixture_dir=None):
+def collect(root, fixture_dir=None, include_codex_discovery=False):
     evidence = {
         "schema_version": 1, "observed_at": datetime.now(timezone.utc).isoformat(),
         "sources": [], "errors": [],
@@ -288,7 +298,7 @@ def collect(root, fixture_dir=None):
                 compat_local = fixture_dir / client / OMP_COMPAT_PATH if fixture_dir is not None else None
                 compat_text = compat_local.read_text() if compat_local is not None else fetch(compat_url)
                 row["catalog_models"] = row["models"]
-                row["compatibility_models"] = parse_omp_compat(compat_text)
+                row["compatibility_models"], row["dynamic_discovery"] = parse_omp_compat(compat_text)
                 row["compat_revision"] = revision
                 row["compat_url"] = compat_local.resolve().as_uri() if compat_local is not None else compat_url
                 row["models"] = sorted(set(row["catalog_models"]) | set(row["compatibility_models"]))
@@ -316,6 +326,14 @@ def collect(root, fixture_dir=None):
         evidence["sources"].append(paseo)
     except (OSError, ValueError, KeyError, TypeError) as error:
         evidence["errors"].append(f"paseo: static transport unavailable or ambiguous: {error}")
+    if include_codex_discovery:
+        try:
+            evidence["codex_discovery"] = codex_discovery.collect(
+                lambda url: json.loads(fetch(url), object_pairs_hook=unique_object)
+            )
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            # Unavailable discovery evidence must not block statically supported changes.
+            evidence["codex_discovery"] = {"error": str(error)}
     return evidence
 
 
@@ -324,8 +342,12 @@ def main():
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--fixture-dir", type=Path, help="NONPRODUCTION: local CLIENT/SOURCE_PATH inputs; disables network")
+    parser.add_argument("--codex-discovery", action="store_true",
+                        help="collect the public Codex release catalogue for opt-in PR validation")
     args = parser.parse_args()
-    evidence = collect(args.root, args.fixture_dir)
+    if args.fixture_dir and args.codex_discovery:
+        parser.error("--fixture-dir disables network; cannot combine it with --codex-discovery")
+    evidence = collect(args.root, args.fixture_dir, args.codex_discovery)
     args.output.write_text(json.dumps(evidence, indent=2) + "\n")
     for error in evidence["errors"]:
         print(error)

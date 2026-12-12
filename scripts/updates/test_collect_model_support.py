@@ -53,6 +53,7 @@ class CollectorTests(unittest.TestCase):
         source = '''
 // models "gpt-99-sol" { }
 provider "openai-codex" {
+    dynamic-models-authoritative #true
     models "gpt-6.2-sol" "gpt-6.2-sol-wm" { max-context-window 922000; }
     models "gpt-6.2-sol" { priority 0; }
     models "gpt-88-*" { priority 0; }
@@ -62,10 +63,11 @@ provider "openai-codex" {
 on-api "other" { models "gpt-55-sol" { priority 0; } }
 '''
         self.assertEqual(collector.parse_omp_compat(source),
-                         ["gpt-6.2-sol", "gpt-6.2-sol-wm"])
+                         (["gpt-6.2-sol", "gpt-6.2-sol-wm"], True))
         self.assertNotIn("gpt-6.2-sol", collector.parse_omp(json.dumps(catalog())))
         self.assertEqual(collector.parse_omp_compat(
-            'provider "openai-codex" { models "gpt-*" { priority 0; } }'), [])
+            'provider "openai-codex" { class "other" { dynamic-models-authoritative #true; } }'),
+            ([], False))
 
     def test_compat_wrong_provider_dynamic_or_malformed_selectors_fail_closed(self):
         for source in (
@@ -75,9 +77,32 @@ on-api "other" { models "gpt-55-sol" { priority 0; } }
             'provider "openai-codex" { models "gpt-6.2-sol" }',
             'provider "openai-codex" { models "gpt-6.2-sol" {',
             'provider "openai-codex" { models "openai/gpt-6.2-sol" {} }',
+            'provider "openai-codex" { dynamic-models-authoritative "true"; }',
+            'provider "openai-codex" { dynamic-models-authoritative #true; dynamic-models-authoritative #false; }',
         ):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 collector.parse_omp_compat(source)
+
+    def test_codex_discovery_uses_only_listed_exact_slugs_at_release_commit(self):
+        sha = "b" * 40
+        tag = "rust-v0.177.3"
+        api = "https://api.github.com/repos/openai/codex"
+        url = f"https://raw.githubusercontent.com/openai/codex/{sha}/codex-rs/models-manager/models.json"
+        payloads = {
+            f"{api}/releases/latest": {"tag_name": tag, "draft": False, "prerelease": False},
+            f"{api}/commits/{tag}": {"sha": sha},
+            url: {"models": [
+                {"slug": "gpt-6.3-astra", "visibility": "list", "display_name": "gpt-9-astra"},
+                {"slug": "gpt-6.3-astra-hidden", "visibility": "hide"},
+            ]},
+        }
+        evidence = collector.codex_discovery.collect(payloads.__getitem__)
+        self.assertEqual(evidence, {
+            "tag": tag, "revision": sha, "url": url, "models": ["gpt-6.3-astra"],
+        })
+        payloads[f"{api}/releases/latest"]["prerelease"] = True
+        with self.assertRaisesRegex(ValueError, "stable Codex release"):
+            collector.codex_discovery.collect(payloads.__getitem__)
 
     def test_hermes_literal_list_without_execution_or_synthesis(self):
         source = '''raise RuntimeError("must not execute")
