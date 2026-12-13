@@ -29,7 +29,6 @@ class WeeklyDiskMaintenanceTests(unittest.TestCase):
         )
         self.write_stub("mole", 'printf "mole %s\\n" "$*" >>"$CALL_LOG"\n')
         self.write_stub("docker", 'printf "docker %s\\n" "$*" >>"$CALL_LOG"\n')
-        self.write_stub("nix-store", "exit 77\n")
 
         self.env = dict(
             os.environ,
@@ -69,15 +68,16 @@ class WeeklyDiskMaintenanceTests(unittest.TestCase):
         result = self.run_maintenance(
             "--mole-clean",
             "--docker-prune",
-            "--nix-gc",
             WEEKLY_DISK_DRY_RUN="1",
-            WEEKLY_DISK_THRESHOLD_PERCENT="95",
         )
 
         self.assertEqual(result.returncode, 0)
         calls = self.calls.read_text() if self.calls.exists() else ""
         self.assertNotIn("mole clean", calls)
         self.assertFalse(any(" prune " in call for call in calls.splitlines()))
+        log = (self.log_dir / "weekly-disk-maintenance.log").read_text()
+        self.assertIn("DRY RUN: mole clean", log)
+        self.assertIn("DRY RUN: docker image prune", log)
 
     def test_zero_runs_only_opted_in_cleanup_stub(self):
         result = self.run_maintenance("--mole-clean", WEEKLY_DISK_DRY_RUN="0")
@@ -130,12 +130,6 @@ class WeeklyDiskMaintenanceTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 19)
         self.assertEqual(self.calls.read_text(), "docker info\n")
-
-    def test_nix_gc_failure_is_reported_even_below_disk_threshold(self):
-        result = self.run_maintenance("--nix-gc", WEEKLY_DISK_THRESHOLD_PERCENT="95")
-
-        self.assertEqual(result.returncode, 77)
-        self.assertFalse(self.calls.exists())
 
 
 if __name__ == "__main__":

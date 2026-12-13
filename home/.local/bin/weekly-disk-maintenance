@@ -20,13 +20,12 @@ esac
 
 MOLE_CLEAN=0
 DOCKER_PRUNE=0
-NIX_GC=0
 
 usage() {
     cat <<'EOF'
-Usage: weekly-disk-maintenance [--mole-clean] [--docker-prune] [--nix-gc]
+Usage: weekly-disk-maintenance [--mole-clean] [--docker-prune]
 
-Nix garbage collection and Docker cleanup run when opted in, regardless of disk usage.
+Docker cleanup runs when opted in, regardless of disk usage.
 Docker cleanup preserves containers, volumes, and images created within seven days.
 Mole cleanup and candidate reports run only above the configured threshold.
 Cleanup commands run only when their corresponding option is passed.
@@ -40,9 +39,6 @@ while [ "$#" -gt 0 ]; do
             ;;
         --docker-prune)
             DOCKER_PRUNE=1
-            ;;
-        --nix-gc)
-            NIX_GC=1
             ;;
         --help|-h)
             usage
@@ -110,14 +106,6 @@ main() {
 
     usage_percent="$(disk_usage_percent)"
     log "Disk maintenance started; $HOME filesystem usage is ${usage_percent}%"
-
-    if [ "$NIX_GC" = "1" ]; then
-        if ! command -v nix-store >/dev/null 2>&1; then
-            log "nix-store not found; Nix garbage collection failed"
-            return 1
-        fi
-        run_or_log nix-store --gc
-    fi
 
     if [ "$DOCKER_PRUNE" = "1" ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
         run_or_log docker builder prune --all --force --filter until=168h
