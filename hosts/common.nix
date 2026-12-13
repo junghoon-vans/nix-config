@@ -14,6 +14,7 @@ in
     ../modules/omp.nix
     ../modules/mcp/gnomcp.nix
     ../modules/maintenance.nix
+    ../modules/worktree-report.nix
     ../modules/paseo.nix
   ];
 

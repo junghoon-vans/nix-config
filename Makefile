@@ -15,6 +15,7 @@ help:
 	  'make brew-outdated                              List upgrades using the currently activated taps' \
 	  'make brew-upgrade                               Upgrade eligible installed Homebrew packages' \
 	  'make brew-upgrade PACKAGE=neovim                Upgrade one formula or cask without updating taps' \
+	  'make worktree-report                            Report local Paseo and OMP cleanup candidates without deleting' \
 	  'make home-manager-backups-cleanup               List backups older than 30 days' \
 	  'make home-manager-backups-cleanup CONFIRM=1     Delete listed backups' \
 	  'make home-manager-backups-cleanup KEEP_DAYS=90  Set the retention period'
@@ -33,6 +34,10 @@ skills:
 
 skills-check:
 	python3 -B scripts/docs/update-skills.py --check
+
+.PHONY: worktree-report
+worktree-report:
+	python3 -B scripts/maintenance/worktree-report.py
 
 home-manager-backups-cleanup:
 	KEEP_DAYS="$(or $(KEEP_DAYS),30)" CONFIRM="$(or $(CONFIRM),0)" ./scripts/nix/home-manager-backups-cleanup.sh
