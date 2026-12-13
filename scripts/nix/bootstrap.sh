@@ -20,7 +20,9 @@ fi
 if [[ "$nix_conf" != /* ]]; then
   nix_conf="$PWD/$nix_conf"
 fi
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$repository_root"
+"$script_dir/determinate-nix.sh" check
 nix --extra-experimental-features "nix-command flakes" eval --no-write-lock-file \
   ".#darwinConfigurations.${host}.config.system.build.toplevel.drvPath" >/dev/null
 

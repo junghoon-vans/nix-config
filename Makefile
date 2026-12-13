@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help check inventory inventory-check skills skills-check bootstrap switch home-manager-backups-cleanup brew-update brew-outdated brew-upgrade
+.PHONY: help check inventory inventory-check skills skills-check bootstrap switch nix-upgrade home-manager-backups-cleanup brew-update brew-outdated brew-upgrade
 
 help:
 	@printf '%s\n' \
@@ -11,6 +11,7 @@ help:
 	  'make skills-check                               Check skill inventory synchronization without writing' \
 	  'make bootstrap HOST=<host>                      Bootstrap, activate, and install locked agent skills' \
 	  'make switch HOST=<host>                         Activate and install locked agent skills' \
+	  'make nix-upgrade                                Upgrade Determinate Nix if below the required version' \
 	  'make brew-update                                Update only the Homebrew tap pins in flake.lock' \
 	  'make brew-outdated                              List upgrades using the currently activated taps' \
 	  'make brew-upgrade                               Upgrade eligible installed Homebrew packages' \
@@ -44,9 +45,13 @@ bootstrap:
 
 switch:
 	@test -n "$(HOST)" || { printf '%s\n' 'Set HOST, for example: make switch HOST=junghoonui-MacBookAir' >&2; exit 2; }
+	./scripts/nix/determinate-nix.sh check
 	sudo -H darwin-rebuild switch --flake .#$(HOST)
 	./scripts/apm/setup-apm.sh "$(CURDIR)"
 	sudo -H nix-env --profile /nix/var/nix/profiles/system --delete-generations +4
+
+nix-upgrade:
+	./scripts/nix/determinate-nix.sh upgrade
 
 brew-update:
 	./scripts/homebrew/update.sh update
