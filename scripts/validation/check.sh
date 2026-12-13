@@ -21,6 +21,7 @@ bash_scripts=(
   scripts/homebrew/update.sh
   scripts/karabiner/seed-config.sh
   scripts/nix/bootstrap.sh
+  scripts/nix/determinate-nix.sh
   scripts/nix/home-manager-backups-cleanup.sh
   scripts/updates/open-update-pr.sh
   scripts/updates/publish-model-update.sh

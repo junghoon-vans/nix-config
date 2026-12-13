@@ -27,6 +27,7 @@ class BootstrapTest(unittest.TestCase):
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         commands = {
+            "determinate-nixd": '#!/bin/bash\nprintf "Determinate Nixd daemon version: %s\\n" "${DAEMON_VERSION:-3.24.5}"\n',
             "nix": '#!/bin/bash\necho "nix $*" >> "$CALL_LOG"\ncase " $* " in *" eval "*) exit "${EVAL_STATUS:-0}";; esac\nexit "${RUN_STATUS:-0}"\n',
             "sudo": '#!/bin/bash\necho "sudo $*" >> "$CALL_LOG"\n[[ "$1" != -H ]] || shift\nif [[ "$1" == /bin/mv && "${FAIL_RENAME:-0}" == 1 ]]; then exit 1; fi\nexec "$@"\n',
         }
@@ -54,6 +55,13 @@ class BootstrapTest(unittest.TestCase):
                 self.assertEqual(self.conf.read_text(), self.original)
                 self.assertNotIn("sudo ", self.log.read_text() if self.log.exists() else "")
                 self.assertEqual(list(self.root.glob("nix.conf.*")), [])
+
+    def test_old_daemon_blocks_before_nix_evaluation(self):
+        result = self.run_bootstrap(DAEMON_VERSION="3.22.3")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("make nix-upgrade", result.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(self.conf.read_text(), self.original)
 
     def test_success_preserves_backup_metadata_and_is_idempotent(self):
         self.assertEqual(self.run_bootstrap().returncode, 0)
