@@ -13,7 +13,6 @@ in
     enable = lib.mkEnableOption "the weekly disk-maintenance LaunchAgent";
     mole.enable = lib.mkEnableOption "Mole cleanup during weekly disk maintenance";
     dockerPrune.enable = lib.mkEnableOption "daily cleanup of old unused Docker images and build cache";
-    nixGc.enable = lib.mkEnableOption "weekly collection of unreferenced Nix store paths";
   };
 
   config = lib.mkIf cfg.enable {
@@ -23,8 +22,7 @@ in
         ProgramArguments = [
           "${userHome}/.local/bin/weekly-disk-maintenance"
         ]
-        ++ lib.optionals cfg.mole.enable [ "--mole-clean" ]
-        ++ lib.optionals cfg.nixGc.enable [ "--nix-gc" ];
+        ++ lib.optionals cfg.mole.enable [ "--mole-clean" ];
         EnvironmentVariables = maintenanceEnvironment;
         StartCalendarInterval = {
           Weekday = 1;
