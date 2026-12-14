@@ -23,24 +23,25 @@ class DeterminateNixTest(unittest.TestCase):
             "SUDO_LOG": str(self.sudo_log),
             "DAEMON_VERSION": "3.22.3",
         }
-        commands = {
-            "determinate-nixd": '''#!/bin/bash
-printf 'Determinate Nixd client version: 9.0.0\n'
-if [[ -f "$SUDO_LOG" ]]; then
-  printf 'Determinate Nixd daemon version: %s\n' "$UPGRADED_VERSION"
-else
-  printf 'Determinate Nixd daemon version: %s\n' "$DAEMON_VERSION"
-fi
-''',
-            "sudo": '''#!/bin/bash
+        # Intercept the installer path without putting determinate-nixd on PATH.
+        bash_env = root / "bash-env"
+        bash_env.write_text('''function /usr/local/bin/determinate-nixd {
+  [[ "${DAEMON_MISSING:-0}" == 0 ]] || return 127
+  printf 'Determinate Nixd client version: 9.0.0\\n'
+  if [[ -f "$SUDO_LOG" ]]; then
+    printf 'Determinate Nixd daemon version: %s\\n' "$UPGRADED_VERSION"
+  else
+    printf 'Determinate Nixd daemon version: %s\\n' "$DAEMON_VERSION"
+  fi
+}
+''')
+        self.env["BASH_ENV"] = str(bash_env)
+        sudo = root / "sudo"
+        sudo.write_text('''#!/bin/bash
 printf '%s\n' "$*" >> "$SUDO_LOG"
 exit "${UPGRADE_STATUS:-0}"
-''',
-        }
-        for name, contents in commands.items():
-            path = root / name
-            path.write_text(contents)
-            path.chmod(0o755)
+''')
+        sudo.chmod(0o755)
 
     def run_command(self, *args, **env):
         return subprocess.run(args, cwd=ROOT, env=self.env | env, capture_output=True, text=True)
@@ -62,6 +63,13 @@ exit "${UPGRADE_STATUS:-0}"
         result = self.run_command(GUARD, "upgrade", DAEMON_VERSION="unavailable")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Cannot determine", result.stderr)
+        self.assertIn("Run: /usr/local/bin/determinate-nixd version", result.stderr)
+        self.assertFalse(self.sudo_log.exists())
+
+    def test_upgrade_without_determinate_nix_explains_prerequisite(self):
+        result = self.run_command(GUARD, "upgrade", DAEMON_MISSING="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("requires an existing Determinate Nix installation", result.stderr)
         self.assertFalse(self.sudo_log.exists())
 
     def test_upgrade_checks_running_version_after_install(self):
