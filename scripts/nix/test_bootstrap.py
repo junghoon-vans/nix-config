@@ -26,8 +26,12 @@ class BootstrapTest(unittest.TestCase):
         self.log = self.root / "calls"
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
+        bash_env = self.root / "bash-env"
+        bash_env.write_text('''function /usr/local/bin/determinate-nixd {
+  printf 'Determinate Nixd daemon version: %s\\n' "${DAEMON_VERSION:-3.24.5}"
+}
+''')
         commands = {
-            "determinate-nixd": '#!/bin/bash\nprintf "Determinate Nixd daemon version: %s\\n" "${DAEMON_VERSION:-3.24.5}"\n',
             "nix": '#!/bin/bash\necho "nix $*" >> "$CALL_LOG"\ncase " $* " in *" eval "*) exit "${EVAL_STATUS:-0}";; esac\nexit "${RUN_STATUS:-0}"\n',
             "sudo": '#!/bin/bash\necho "sudo $*" >> "$CALL_LOG"\n[[ "$1" != -H ]] || shift\nif [[ "$1" == /bin/mv && "${FAIL_RENAME:-0}" == 1 ]]; then exit 1; fi\nexec "$@"\n',
         }
@@ -36,6 +40,7 @@ class BootstrapTest(unittest.TestCase):
             path.write_text(content)
             path.chmod(0o755)
         self.env = dict(os.environ, PATH=f"{bin_dir}:/usr/bin:/bin", NIX_CONF=str(self.conf), CALL_LOG=str(self.log))
+        self.env["BASH_ENV"] = str(bash_env)
 
     def run_bootstrap(self, host="junghoonui-MacBookAir", repo=None, **env):
         return subprocess.run(["/bin/bash", str(BOOTSTRAP), host, str(repo or self.repo)], env=self.env | env, capture_output=True, text=True)
