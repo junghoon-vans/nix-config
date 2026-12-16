@@ -19,8 +19,8 @@
     "source": "github",
     "repository": "hichamboushaba/paseo-plugins",
     "directory": "keep-awake",
-    "revision": "36335eda4510534c80461752a391438afe945120",
-    "hash": "sha256-qvhBhdy7niz4W+H1GHhdLYCgJ+1uBjL6pDPODNFLzlU=",
+    "revision": "6d32713157c2351041023feafd37c3530d287990",
+    "hash": "sha256-55FDSSatM1oH7IOFYlzv0+vlMxl6Cr/kbU50U+saWtc=",
     "enabled": true
   },
   "inline-image-preview": {
