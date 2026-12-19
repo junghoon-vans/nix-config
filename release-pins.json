@@ -8,8 +8,8 @@
     "hash": "sha256-HKUMAx+C6ob54O5bYyj85mEylvWlhhtQ8WdBSAUBo2E="
   },
   "bun": {
-    "version": "1.4.5",
-    "hash": "sha256-TONLKFdl8TKC/bwj/zfZuGr/hxOw6xKydj46/JCz/LY="
+    "version": "1.5.0",
+    "hash": "sha256-3da2Gbnap3os0biJ1EasfcP5/1xp4qZthyRQOHM2uX8="
   },
   "egoLite": {
     "version": "2.2.0",
