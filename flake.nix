@@ -20,7 +20,7 @@
       flake = false;
     };
     protobuf36 = {
-      url = "github:protocolbuffers/protobuf/v37.0";
+      url = "github:protocolbuffers/protobuf/v37.1";
       flake = false;
     };
 
