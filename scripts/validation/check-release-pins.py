@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 pins = json.loads(Path("release-pins.json").read_text())
-expected = {"agent-desktop", "apm", "bun", "egoLite", "gnomcp", "kiri", "obsidian-wiki", "officecli", "omp", "openmarket", "paseo", "sem"}
+expected = {"agent-desktop", "apm", "bun", "egoLite", "gnomcp", "kiri", "obsidian-wiki", "officecli", "omp", "openmarket", "paseo", "sem", "tern"}
 if not isinstance(pins, dict) or pins.keys() != expected:
     raise SystemExit("release-pins.json must contain exactly the supported packages")
 
@@ -15,11 +15,18 @@ for name, pin in pins.items():
     fields = {"version", "hash", "skillHash"} if name == "officecli" else {"version", "hash"}
     if name == "sem":
         fields = {"version", "hash", "licenseHash"}
+    if name == "tern":
+        fields = {"version", "hash", "buildId"}
     if not isinstance(pin, dict) or pin.keys() != fields:
         raise SystemExit(f"{name}: expected {', '.join(sorted(fields))}")
     if not isinstance(pin["version"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]*", pin["version"]):
         raise SystemExit(f"{name}: invalid version")
-    for field in fields - {"version"}:
+    if name == "tern" and (
+        not isinstance(pin["buildId"], str)
+        or not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{7}", pin["buildId"])
+    ):
+        raise SystemExit("tern: invalid build ID")
+    for field in fields - {"version", "buildId"}:
         digest = pin[field]
         if not isinstance(digest, str) or not digest.startswith("sha256-"):
             raise SystemExit(f"{name}.{field}: expected sha256 SRI hash")
