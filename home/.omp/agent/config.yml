@@ -33,7 +33,7 @@ browser:
   relay: false
 skills:
   customDirectories:
-    - ~/.local/share/nix-config/omp-skills
+    - ~/.local/share/nix-config/skills
   ignoredSkills:
     - aside-browser
     - aside-browser-automation

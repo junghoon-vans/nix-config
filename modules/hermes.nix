@@ -29,6 +29,7 @@ let
   '';
   user = config.system.primaryUser;
   home = config.users.users.${user}.home;
+  apmSkillDir = "${home}/.local/share/nix-config/skills";
   profileName = "omp-worker";
   gatewayApp = pkgs.callPackage ../packages/hermes-gateway-app.nix { inherit profileName; };
   gatewayHost = "${gatewayApp}/Applications/Hermes Gateway (${profileName}).app/Contents/MacOS/hermes-gateway-host";
@@ -118,12 +119,15 @@ let
     skills.external_dirs = [
       "${providerResources}/skills"
       "${egoPackage}/share"
+      apmSkillDir
       "${home}/.agents/skills"
     ];
     nix_managed_skill_dirs = [
       "${providerResources}/skills"
       "${egoPackage}/share"
+      apmSkillDir
     ];
+    nix_apm_skill_dir = apmSkillDir;
     nix_managed_skill_names = [ "ego-browser" ];
     # This Home Manager-owned profile runs separately from the default host gateway.
     gateway.standalone = true;
@@ -383,7 +387,13 @@ in
                   ${lib.getExe cfg.package} ${lib.escapeShellArg "${home}/.hermes"} ${lib.escapeShellArg profileName}
               '';
           prepareHermesConfig =
-            lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "linkGeneration" "prepareHermes" ]
+            lib.hm.dag.entryBetween
+              [ "setupLaunchAgents" ]
+              [
+                "linkGeneration"
+                "prepareHermes"
+                "deployNixConfigSkills"
+              ]
               ''
                 run ${supportPython}/bin/python3 ${../scripts/hermes/prepare-config.py} \
                   ${lib.escapeShellArg profileHome} ${hermesConfig}

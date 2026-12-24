@@ -41,7 +41,7 @@ def check_rejected_inputs(repository, home, command, environment):
     locked = (repository / "apm.lock.yaml").read_bytes()
     authored = fixture / "skills/jira-cloud-formatting/SKILL.md"
     original = authored.read_bytes()
-    paths = [home / ".apm", home / ".agents", home / ".local/share/nix-config/omp-skills"]
+    paths = [home / ".apm", home / ".agents", home / ".local/share/nix-config/skills"]
     before = [snapshot(path) for path in paths]
     for failure in ("missing lock", "manifest drift", "local content drift"):
         (fixture / "apm.yml").write_bytes(manifest)
@@ -94,7 +94,7 @@ def main():
     for key in ("PI_CONFIG_FILES", "PI_CODING_AGENT_DIR", "PI_CONFIG_DIR"):
         environment.pop(key, None)
     command = ["bash", str(repository / "scripts/apm/setup-apm.sh"), str(repository), apm]
-    destination = home / ".local/share/nix-config/omp-skills"
+    destination = home / ".local/share/nix-config/skills"
     global_apm, global_skills = home / ".apm", home / ".agents/skills"
     global_apm.mkdir()
     (global_apm / "apm.yml").write_text("name: other-global-project\n")

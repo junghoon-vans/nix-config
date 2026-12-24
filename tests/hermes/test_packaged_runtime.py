@@ -245,6 +245,29 @@ class PackagedHermesIntegration(unittest.TestCase):
             "STALE EGO SKILL MUST NOT WIN.\n"
         )
         (cls.stale_ego_skill / "SKILL.md").write_text(cls.stale_ego_content)
+        global_duplicate = cls.root / ".agents/skills/hermes-shared-fixture"
+        global_duplicate.mkdir()
+        cls.global_duplicate = global_duplicate / "SKILL.md"
+        cls.global_duplicate_content = (
+            "---\nname: hermes-shared-fixture\ndescription: Existing global copy.\n---\n"
+            "Keep these global bytes, but prefer the locked copy.\n"
+        )
+        cls.global_duplicate.write_text(cls.global_duplicate_content)
+        managed_root = cls.root / ".local/share/nix-config/skills"
+        cls.shared_skill = managed_root / "hermes-shared-fixture" / "SKILL.md"
+        cls.shared_skill.parent.mkdir(parents=True)
+        cls.shared_skill.write_text(
+            "---\nname: hermes-shared-fixture\ndescription: Locked shared copy.\n---\n"
+            "This is the preferred nix-config copy.\n"
+        )
+        declared_apm_root = cls.config["nix_apm_skill_dir"]
+        if Path(declared_apm_root).parts[-4:] != (".local", "share", "nix-config", "skills"):
+            raise RuntimeError("generated Hermes config does not use the shared locked skill directory")
+        cls.config["nix_apm_skill_dir"] = str(managed_root)
+        cls.config["nix_managed_skill_dirs"] = [
+            str(managed_root) if path == declared_apm_root else path
+            for path in cls.config["nix_managed_skill_dirs"]
+        ]
         global_roots = [
             path
             for path in cls.config["skills"]["external_dirs"]
@@ -254,7 +277,7 @@ class PackagedHermesIntegration(unittest.TestCase):
             raise RuntimeError("generated Hermes config must declare the common .agents/skills root once")
         isolated_global_root = str(cls.root / ".agents" / "skills")
         cls.config["skills"]["external_dirs"] = [
-            isolated_global_root if path == global_roots[0] else path
+            {global_roots[0]: isolated_global_root, declared_apm_root: str(managed_root)}.get(path, path)
             for path in cls.config["skills"]["external_dirs"]
         ]
         cls.defaults_path = cls.root / "hermes-nix-defaults.yaml"
@@ -345,6 +368,7 @@ class PackagedHermesIntegration(unittest.TestCase):
         self.assertTrue(listing.get("success"), listing)
         names = {skill["name"] for skill in listing["skills"]}
         self.assertIn("hermes-apm-fixture", names)
+        self.assertIn("hermes-shared-fixture", names)
         self.assertIn("omp-web-search", names)
         self.assertIn("github", names)
         self.assertIn("hermes-agent", names)
@@ -355,6 +379,11 @@ class PackagedHermesIntegration(unittest.TestCase):
         self.assertTrue(apm_view.get("success"), apm_view)
         expected_apm = self.apm_skill_dir / "SKILL.md"
         self.assertEqual(apm_view["content"], self.apm_skill_content)
+        shared_view = json.loads(skill_view("hermes-shared-fixture", preprocess=False))
+        self.assertTrue(shared_view.get("success"), shared_view)
+        self.assertEqual(Path(shared_view["skill_dir"]).resolve(), self.shared_skill.parent.resolve())
+        self.assertEqual(shared_view["content"], self.shared_skill.read_text())
+        self.assertEqual(self.global_duplicate.read_text(), self.global_duplicate_content)
 
         provider_view = json.loads(skill_view("omp-web-search", preprocess=False))
         self.assertTrue(provider_view.get("success"), provider_view)

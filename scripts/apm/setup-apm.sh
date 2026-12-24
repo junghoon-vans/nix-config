@@ -29,9 +29,9 @@ lockfile="$repository_root/apm.lock.yaml"
 }
 
 # Never use the real user's APM home, manifest, lock or deployment receipts.
-# Only the frozen skill payload is published to the OMP custom directory.
+# Only the frozen skill payload is published to the shared runtime directory.
 managed_root="$HOME/.local/share/nix-config"
-destination="$managed_root/omp-skills"
+destination="$managed_root/skills"
 for path in "$managed_root" "$destination"; do
   if [[ -L "$path" ]] || { [[ -e "$path" ]] && [[ ! -d "$path" ]]; }; then
     printf 'APM: refusing linked or non-directory skill destination: %s\n' "$path" >&2
@@ -43,6 +43,8 @@ staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 mkdir -p "$staging/.apm/skills"
 cp -R "$repository_root/skills/." "$staging/.apm/skills/"
+# Nix store sources have read-only directories; staging must remain removable.
+find "$staging/.apm/skills" -type d -exec chmod u+w {} +
 cp "$manifest" "$staging/.apm/apm.yml"
 cp "$lockfile" "$staging/.apm/apm.lock.yaml"
 HOME="$staging" APM_HOME="$staging/.apm" \
