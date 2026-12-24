@@ -53,47 +53,43 @@ cp "$lockfile" "$staging/.apm/apm.lock.yaml"
 HOME="$staging" APM_HOME="$staging/.apm" \
   "$apm" install --global --target agent-skills --only apm --trust-bin --frozen
 
-# Only after portable inputs validate, recover the same directory on a new mount.
-python3 -B "$receipt_guard"
-
-# Use the common source and receipt directory for all legacy uninstalls.
-export APM_HOME="$HOME/.apm"
-
-# APM can update a ref in place, but will not overwrite another provider's files.
-# Retire only the superseded declarations using their old lock and local receipts.
-legacy_pstack=()
-for package in \
-  heydamir/unslop/skills/unslop \
-  mattpocock/skills/skills/engineering/tdd \
-  backnotprop/pstack/skills/principle-boundary-discipline \
-  backnotprop/pstack/skills/principle-encode-lessons-in-structure \
-  backnotprop/pstack/skills/principle-fix-root-causes \
-  backnotprop/pstack/skills/principle-foundational-thinking \
-  backnotprop/pstack/skills/principle-make-operations-idempotent \
-  backnotprop/pstack/skills/principle-migrate-callers-then-delete-legacy-apis \
-  backnotprop/pstack/skills/principle-minimize-reader-load \
-  backnotprop/pstack/skills/principle-model-the-domain \
-  backnotprop/pstack/skills/principle-sequence-verifiable-units \
-  backnotprop/pstack/skills/principle-subtract-before-you-add \
-  backnotprop/pstack/skills/principle-test-behavior-not-implementation; do
-  if [[ -d "$HOME/.apm/apm_modules/$package" ]]; then
-    legacy_pstack+=("$package")
+# The global inputs are shared with other projects. Initialize missing inputs,
+# but never take over an existing manifest or lock, even after staging passes.
+global_apm="$HOME/.apm"
+for name in apm.yml apm.lock.yaml; do
+  destination="$global_apm/$name"
+  if [[ -L "$destination" ]] || { [[ -e "$destination" ]] && ! cmp -s "$staging/.apm/$name" "$destination"; }; then
+    printf 'APM: skipped global skill deployment; existing %s differs. Preserving global inputs and skills.\n' "$name"
+    exit 0
   fi
 done
-if [[ -n "${legacy_pstack[*]:-}" ]]; then
-  # APM uninstall may remove unchanged siblings before refusing an edited file.
-  # Verify the old deployment first, before it has a chance to remove anything.
-  python3 -B "$(dirname "${BASH_SOURCE[0]}")/check-legacy-skill-files.py" "${legacy_pstack[@]}"
-  "$apm" uninstall --global "${legacy_pstack[@]}"
-fi
 
-# Retire the legacy external skill while APM still has its old ownership ledger.
-if [[ -d "$HOME/.apm/apm_modules/netresearch/jira-skill/skills/jira-syntax" ]]; then
-  "$apm" uninstall --global netresearch/jira-skill/skills/jira-syntax
-fi
+# A matching manifest and lock do not prove that this repo owns the deployment:
+# older setup runs may already have copied them over another project's inputs.
+python3 -B "$receipt_guard" --check "$staging" || {
+  status=$?
+  if [[ "$status" == 3 ]]; then
+    printf 'APM: skipped global skill deployment; existing receipts include skills outside this lock. Preserving global inputs and skills.\n'
+    exit 0
+  fi
+  exit "$status"
+}
 
-mkdir -p "$HOME/.apm/skills"
-cp -R "$staging/.apm/skills/." "$HOME/.apm/skills/"
-cp "$staging/.apm/apm.yml" "$HOME/.apm/apm.yml"
-cp "$staging/.apm/apm.lock.yaml" "$HOME/.apm/apm.lock.yaml"
+export APM_HOME="$global_apm"
+mkdir -p "$APM_HOME"
+for name in apm.yml apm.lock.yaml; do
+  destination="$APM_HOME/$name"
+  if [[ ! -e "$destination" && ! -L "$destination" ]]; then
+    cp -n "$staging/.apm/$name" "$destination"
+  fi
+  if [[ -L "$destination" ]] || ! cmp -s "$staging/.apm/$name" "$destination"; then
+    printf 'APM: global %s changed during setup; refusing deployment.\n' "$name" >&2
+    exit 1
+  fi
+done
+
+# Only after both checks pass, recover the same directory on a new mount.
+python3 -B "$receipt_guard"
+mkdir -p "$APM_HOME/skills"
+cp -Rn "$staging/.apm/skills/." "$APM_HOME/skills/"
 "$apm" install --global --target agent-skills --only apm --trust-bin --frozen

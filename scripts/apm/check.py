@@ -101,6 +101,44 @@ def deployment_snapshot(home):
     return result
 
 
+def check_shared_global_scope(home, command, environment):
+    for name, content in (
+        ("apm.lock.yaml", b"lockfile_version: '1'\ndependencies: []\n"),
+        ("apm.yml", b"name: another-global-project\n"),
+    ):
+        path = home / ".apm" / name
+        original = path.read_bytes()
+        path.write_bytes(content)
+        before = deployment_snapshot(home)
+        result = subprocess.run(command, env=environment, check=True, capture_output=True, text=True)
+        assert f"existing {name} differs" in result.stdout, result.stdout
+        assert deployment_snapshot(home) == before, "Overwrote foreign global inputs or skills"
+        path.write_bytes(original)
+
+    # Reproduce an older setup copying this repo's inputs into a mixed deployment.
+    receipt = next((home / ".apm/deployment-receipts").glob("*.json"))
+    original = receipt.read_bytes()
+    data = json.loads(original)
+    relative = ".agents/skills/foreign-owner/SKILL.md"
+    skill = home / relative
+    skill.parent.mkdir()
+    skill.write_text("Skill from a separate global package.\n")
+    data["records"].append({
+        "kind": "project-relative",
+        "value": relative,
+        "target": "codex",
+        "active_owner": "another/package",
+    })
+    receipt.write_text(json.dumps(data))
+    before = deployment_snapshot(home)
+    result = subprocess.run(command, env=environment, check=True, capture_output=True, text=True)
+    assert "receipts include skills outside this lock" in result.stdout, result.stdout
+    assert deployment_snapshot(home) == before, "Changed a mixed deployment"
+    receipt.write_bytes(original)
+    skill.unlink()
+    skill.parent.rmdir()
+
+
 def check_rejected_inputs(repository, home, apm, environment):
     fixture = home / "invalid-inputs"
     fixture.mkdir()
@@ -164,11 +202,10 @@ def main():
     environment = dict(os.environ, HOME=str(home))
     command = ["bash", str(repository / "scripts/apm/setup-apm.sh"), str(repository), apm]
     frozen_checks_hashes = apm_version(apm) >= (0, 36, 0)
-    # An old machine lock must never override reviewed repository resolutions.
-    (home / ".apm").mkdir(exist_ok=True)
-    (home / ".apm/apm.lock.yaml").write_text("lockfile_version: '1'\ndependencies: []\n")
+    # Fresh homes can be initialized from the validated repository inputs.
     subprocess.run(command, env=environment, check=True)
     check_deployment(repository, home)
+    check_shared_global_scope(home, command, environment)
     simulate_remount(home)
     subprocess.run(command, env=environment, check=True)
     check_deployment(repository, home)

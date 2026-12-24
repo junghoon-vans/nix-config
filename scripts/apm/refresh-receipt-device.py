@@ -11,11 +11,23 @@ import tempfile
 import uuid
 
 
-def refresh_device(home, check_only=False):
-    home = home.resolve()
+def receipt_path(home):
     key = hashlib.sha256(f"{home}|user".encode()).hexdigest()
+    return home / f".apm/deployment-receipts/{key}.json"
+
+
+def skill_claims(data):
+    return {
+        (row["value"], row["active_owner"])
+        for row in data["records"]
+        if row["kind"] == "project-relative" and row["value"].startswith(".agents/skills/")
+    }
+
+
+def refresh_device(home, check_only=False, staged_home=None):
+    home = home.resolve()
     identity = home / ".apm-local/installation"
-    receipt = home / f".apm/deployment-receipts/{key}.json"
+    receipt = receipt_path(home)
 
     def refuse():
         raise SystemExit(
@@ -64,6 +76,13 @@ def refresh_device(home, check_only=False):
             refuse()
     except (OSError, ValueError, UnicodeError, AttributeError):
         refuse()
+    if staged_home is not None:
+        try:
+            staged = json.loads(receipt_path(staged_home.resolve()).read_text(encoding="utf-8"))
+            if not skill_claims(data) <= skill_claims(staged):
+                raise SystemExit(3)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            refuse()
     if check_only or sys.platform != "darwin" or recorded[0] == current.st_dev:
         return
 
@@ -87,6 +106,7 @@ def refresh_device(home, check_only=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--check"]):
-        raise SystemExit("usage: refresh-receipt-device.py [--check]")
-    refresh_device(Path.home(), check_only=bool(sys.argv[1:]))
+    args = sys.argv[1:]
+    if args not in ([], ["--check"]) and not (len(args) == 2 and args[0] == "--check"):
+        raise SystemExit("usage: refresh-receipt-device.py [--check [STAGED_HOME]]")
+    refresh_device(Path.home(), check_only=bool(args), staged_home=Path(args[1]) if len(args) == 2 else None)
