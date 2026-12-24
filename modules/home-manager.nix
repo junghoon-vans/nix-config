@@ -102,6 +102,8 @@ let
   };
 in
 {
+  imports = [ ./tern-plugins.nix ];
+
   home = {
     inherit username homeDirectory;
     stateVersion = "26.05";

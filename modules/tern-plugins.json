@@ -1,0 +1,6 @@
+{
+  "omp-graceful-close": {
+    "source": "local",
+    "directory": "Library/Application Support/Tern/plugins/omp-graceful-close"
+  }
+}
