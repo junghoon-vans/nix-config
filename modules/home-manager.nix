@@ -8,6 +8,13 @@
 
 let
   inherit (workstationUser) username homeDirectory;
+  apm = pkgs.callPackage ../packages/apm.nix { };
+  apmInputs = pkgs.runCommand "nix-config-apm-inputs" { } ''
+    mkdir -p "$out"
+    cp ${../apm.yml} "$out/apm.yml"
+    cp ${../apm.lock.yaml} "$out/apm.lock.yaml"
+    cp -R ${../skills} "$out/skills"
+  '';
   paseoPlugins = builtins.fromJSON (builtins.readFile ./paseo-plugins.json);
   paseoPluginConfig = lib.mapAttrs (
     name: plugin:
@@ -117,7 +124,7 @@ in
             if profile.id == "agent_profile_omp_poteto" then
               profile
               // {
-                systemPrompt = "${homeDirectory}/.agents/skills/poteto-mode/SKILL.md";
+                systemPrompt = "${homeDirectory}/.local/share/nix-config/skills/poteto-mode/SKILL.md";
               }
             else
               profile
@@ -150,6 +157,16 @@ in
       recursive = true;
     };
   };
+
+  home.activation.deployNixConfigSkills = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run env "PATH=${
+      lib.makeBinPath [
+        pkgs.git
+        pkgs.rsync
+      ]
+    }:/usr/bin:/bin:$PATH" \
+      ${pkgs.bash}/bin/bash ${../scripts/apm/setup-apm.sh} ${apmInputs} ${apm}/bin/apm
+  '';
 
   home.activation.createScreenshotsDirectory = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     $DRY_RUN_CMD mkdir -p "$HOME/Pictures/Screenshots"

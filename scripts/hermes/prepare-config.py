@@ -553,6 +553,17 @@ def _reconcile_skills(home, previous, defaults, result):
     projections = {}
     effective_dirs = []
     managed_names = set(current_names)
+    # Frozen APM artifacts have already been published by Home Manager.
+    # Hide only colliding entries from other external roots; never alter them.
+    apm_root = defaults.get("nix_apm_skill_dir")
+    if apm_root is not None:
+        if apm_root not in current_managed:
+            raise RuntimeError("nix_apm_skill_dir must be a managed skill directory.")
+        source = _external_path(apm_root, home)
+        if source.is_dir():
+            for skill in source.iterdir():
+                if (skill / "SKILL.md").is_file():
+                    managed_names.update(_skill_aliases(skill, source))
     for path in combined:
         identity = os.path.normcase(str(_external_path(path, home)))
         if identity in managed_paths:

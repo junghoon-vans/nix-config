@@ -119,6 +119,7 @@
             ps.pyyaml
             ps.python-dotenv
           ]))
+          rsync
           shellcheck
           statix
         ];
