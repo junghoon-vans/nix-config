@@ -159,7 +159,12 @@ in
   };
 
   home.activation.deployNixConfigSkills = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    run env "PATH=${lib.makeBinPath [ pkgs.git ]}:/usr/bin:/bin:$PATH" \
+    run env "PATH=${
+      lib.makeBinPath [
+        pkgs.git
+        pkgs.rsync
+      ]
+    }:/usr/bin:/bin:$PATH" \
       ${pkgs.bash}/bin/bash ${../scripts/apm/setup-apm.sh} ${apmInputs} ${apm}/bin/apm
   '';
 

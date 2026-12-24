@@ -51,4 +51,6 @@ HOME="$staging" APM_HOME="$staging/.apm" \
   "$apm" install --global --target agent-skills --only apm --trust-bin --frozen
 
 mkdir -p "$destination"
+# Activation and the dev shell supply Nix rsync; macOS rsync fails to delete old
+# non-empty skill directories with delayed deletion.
 rsync -a --safe-links --delete-delay --delay-updates "$staging/.agents/skills/" "$destination/"
