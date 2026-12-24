@@ -122,6 +122,7 @@ Managed by: Nix system.
 | `obsidian-wiki` | CLI for an agent-maintained Obsidian knowledge wiki | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/omp.nix`](../modules/omp.nix) |
 | `officecli` | Read, create, and edit Office documents from the command line | `junghoonui-MacBookAir` | [`hosts/junghoonui-MacBookAir/presentations.nix`](../hosts/junghoonui-MacBookAir/presentations.nix) |
 | `omp` | — | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/omp.nix`](../modules/omp.nix) |
+| `omp-pr-monitor` | Launch Oh My Pi with opt-in GitHub PR monitoring | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/omp.nix`](../modules/omp.nix) |
 | `openmarket` | Market charting and trading desktop app with an AI agent | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/darwin.nix`](../modules/darwin.nix) |
 | `paseo` | — | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/darwin.nix`](../modules/darwin.nix) |
 | `pnpm` | Fast, disk space efficient package manager for JavaScript | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/languages/node.nix`](../modules/languages/node.nix) |

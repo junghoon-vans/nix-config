@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 pins = json.loads(Path("release-pins.json").read_text())
-expected = {"agent-desktop", "apm", "bun", "egoLite", "gnomcp", "kiri", "obsidian-wiki", "officecli", "omp", "openmarket", "paseo", "sem", "tern"}
+expected = {"agent-desktop", "apm", "bun", "egoLite", "gnomcp", "kiri", "obsidian-wiki", "officecli", "omp", "omp-pr-monitor", "openmarket", "paseo", "sem", "tern"}
 if not isinstance(pins, dict) or pins.keys() != expected:
     raise SystemExit("release-pins.json must contain exactly the supported packages")
 
