@@ -9,8 +9,8 @@ help:
 	  'make inventory-check                            Check inventory synchronization without writing' \
 	  'make skills                                     Generate the agent skill inventory from apm.yml' \
 	  'make skills-check                               Check skill inventory synchronization without writing' \
-	  'make bootstrap HOST=<host>                      Bootstrap, activate, and install locked agent skills' \
-	  'make switch HOST=<host>                         Activate and install locked agent skills' \
+	  'make bootstrap HOST=<host>                      Bootstrap, activate, and deploy locked OMP skills' \
+	  'make switch HOST=<host>                         Activate and deploy locked OMP skills' \
 	  'make nix-upgrade                                Upgrade Determinate Nix if below the required version' \
 	  'make brew-update                                Update only the Homebrew tap pins in flake.lock' \
 	  'make brew-outdated                              List upgrades using the currently activated taps' \
