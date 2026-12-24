@@ -1,0 +1,6 @@
+schema = 1
+id = "omp-graceful-close"
+name = "OMP Graceful Close"
+version = "1.0.0"
+description = "Exit OMP before closing its tab so OMP can clean up its worktrees."
+window = "window.luau"

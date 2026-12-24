@@ -136,6 +136,8 @@ in
     ".config/nvim/lua/config/lazy.lua".source = ../home/.config/nvim/lua/config/lazy.lua;
     ".config/nvim/lua/config/options.lua".source = ../home/.config/nvim/lua/config/options.lua;
     ".config/zed/settings.json".source = ../home/.config/zed/settings.json;
+    "Library/Application Support/Tern/plugins/omp-graceful-close".source =
+      ../home + "/Library/Application Support/Tern/plugins/omp-graceful-close";
     "Library/Application Support/Zed/extensions/installed/gno" = {
       source = zedGno;
       recursive = true;
