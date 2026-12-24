@@ -7,8 +7,10 @@
 
 let
   cfg = config.workstation.omp;
-  ompRelease = (builtins.fromJSON (builtins.readFile ../release-pins.json)).omp;
-  wikiRelease = (builtins.fromJSON (builtins.readFile ../release-pins.json)).obsidian-wiki;
+  releasePins = builtins.fromJSON (builtins.readFile ../release-pins.json);
+  ompRelease = releasePins.omp;
+  monitorRelease = releasePins.omp-pr-monitor;
+  wikiRelease = releasePins.obsidian-wiki;
   wiki = pkgs.python313.pkgs.buildPythonApplication {
     pname = "obsidian-wiki";
     inherit (wikiRelease) version;
@@ -61,6 +63,18 @@ let
         --prefix PI_CONFIG_FILES : ${../home/.omp/agent/config.yml}
     '';
   };
+  monitor = pkgs.fetchzip {
+    url = "https://registry.npmjs.org/@sesori/pr-monitor-pi/-/pr-monitor-pi-${monitorRelease.version}.tgz";
+    inherit (monitorRelease) hash;
+  };
+  ompPrMonitor = pkgs.writeShellApplication {
+    name = "omp-pr-monitor";
+    meta.description = "Launch Oh My Pi with opt-in GitHub PR monitoring";
+    runtimeEnv.SESORI_PR_MONITOR_AUTO_MERGE = "0";
+    text = ''
+      exec ${lib.getExe cfg.package} --extension ${monitor} "$@"
+    '';
+  };
 in
 {
   options.workstation.omp = {
@@ -75,6 +89,7 @@ in
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [
       cfg.package
+      ompPrMonitor
       wiki
     ];
     home-manager.users.${user}.home.file = {
