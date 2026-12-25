@@ -27,6 +27,7 @@ in
     (pkgs.callPackage ../packages/kiri.nix { })
     (pkgs.callPackage ../packages/sem.nix { })
     pkgs.gws
+    pkgs.worktrunk
   ];
   home-manager.backupCommand = homeManagerBackup;
 
