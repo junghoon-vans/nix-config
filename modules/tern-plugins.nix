@@ -12,6 +12,30 @@ let
     directory:
     lib.all (part: part != "" && part != "." && part != "..") (lib.splitString "/" directory);
 
+  githubSource =
+    id: plugin:
+    assert lib.assertMsg (plugin.source == "github") "Unknown source for Tern plugin ${id}.";
+    assert lib.assertMsg (
+      builtins.match "[0-9a-f]{40}" plugin.revision != null
+      && builtins.match "sha256-[A-Za-z0-9+/]{43}=" plugin.hash != null
+    ) "Tern plugin ${id} needs a full Git revision and a SHA-256 SRI hash.";
+    pkgs.fetchzip {
+      url = "https://github.com/${plugin.repository}/archive/${plugin.revision}.tar.gz";
+      inherit (plugin) hash;
+    };
+
+  # Sterna starts Python from the Tern GUI as well as from an omp shell.
+  # Use the workstation interpreter even when an app inherits a minimal PATH.
+  sterna = pkgs.runCommand "sterna-source" { } ''
+    cp -R --no-preserve=mode ${githubSource "sterna" plugins.sterna} "$out"
+    substituteInPlace "$out/tern/host.luau" \
+      --replace-fail 'tern.getenv("PATH") or "", "[^:]+"' '"${pkgs.python313}/bin:" .. (tern.getenv("PATH") or ""), "[^:]+"'
+    substituteInPlace "$out/tern/window.luau" \
+      --replace-fail 'else "python3")' 'else "${pkgs.python313}/bin/python3")'
+    substituteInPlace "$out/omp-extension/waitingfor.ts" \
+      --replace-fail ': ["python3"];' ': ["${pkgs.python313}/bin/python3"];'
+  '';
+
   packageFor =
     id: plugin:
     let
@@ -22,21 +46,11 @@ let
             "Tern plugin ${id} needs a directory relative to home/.";
           ../home + "/${directory}"
         else
-          assert lib.assertMsg (plugin.source == "github") "Unknown source for Tern plugin ${id}.";
-          assert lib.assertMsg (
-            builtins.match "[0-9a-f]{40}" plugin.revision != null
-            && builtins.match "sha256-[A-Za-z0-9+/]{43}=" plugin.hash != null
-          ) "Tern plugin ${id} needs a full Git revision and a SHA-256 SRI hash.";
           assert lib.assertMsg (
             directory == "" || validDirectory directory
           ) "Invalid directory for Tern plugin ${id}.";
-          let
-            archive = pkgs.fetchzip {
-              url = "https://github.com/${plugin.repository}/archive/${plugin.revision}.tar.gz";
-              inherit (plugin) hash;
-            };
-          in
-          "${archive}" + lib.optionalString (directory != "") "/${directory}";
+          "${if id == "sterna" then sterna else githubSource id plugin}"
+          + lib.optionalString (directory != "") "/${directory}";
     in
     assert lib.assertMsg (
       builtins.match "[a-z][a-z0-9-]{0,31}" id != null
@@ -56,9 +70,13 @@ let
       '';
 in
 {
-  home.file = lib.mapAttrs' (
-    id: plugin: lib.nameValuePair "${pluginDir}/${id}" { source = packageFor id plugin; }
-  ) plugins;
+  home.file =
+    lib.mapAttrs' (
+      id: plugin: lib.nameValuePair "${pluginDir}/${id}" { source = packageFor id plugin; }
+    ) plugins
+    // lib.optionalAttrs (plugins ? sterna) {
+      ".omp/agent/extensions/sterna-waitingfor.ts".source = "${sterna}/omp-extension/waitingfor.ts";
+    };
 
   # Reject aliases for the same ID before Home Manager changes any files.
   home.activation.checkTernPluginLinks = lib.mkIf (plugins != { }) (
