@@ -153,6 +153,8 @@ in
       source = ../home/.local/bin/weekly-disk-maintenance;
       executable = true;
     };
+    # Overseer checks here even if Tern was launched with a minimal GUI PATH.
+    ".local/bin/wt".source = "${pkgs.worktrunk}/bin/wt";
 
     ".oh-my-zsh" = {
       source = ohMyZsh;

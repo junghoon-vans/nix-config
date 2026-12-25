@@ -140,6 +140,7 @@ Managed by: Nix system.
 | `typescript` | Superset of JavaScript that compiles to clean JavaScript output | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/languages/typescript.nix`](../modules/languages/typescript.nix) |
 | `typescript-language-server` | Language Server Protocol implementation for TypeScript using tsserver | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/languages/typescript.nix`](../modules/languages/typescript.nix) |
 | `uv` | Extremely fast Python package installer and resolver, written in Rust | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/languages/python.nix`](../modules/languages/python.nix) |
+| `worktrunk` | Git worktree manager for parallel AI agent workflows | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/darwin.nix`](../modules/darwin.nix) |
 
 ## Home Manager tools
 

@@ -1,4 +1,10 @@
 {
+  "overseer": {
+    "source": "github",
+    "repository": "mmnavarr/overseer",
+    "revision": "9fd6221550bb4b8a90b501c598adf5eb6b8e16ad",
+    "hash": "sha256-r8k/ygF21KwzeVIGZ46UEudUmuwQeDJ9Cjez4j+qLIM="
+  },
   "omp-graceful-close": {
     "source": "local",
     "directory": "Library/Application Support/Tern/plugins/omp-graceful-close"
