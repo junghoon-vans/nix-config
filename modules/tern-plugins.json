@@ -2,5 +2,12 @@
   "omp-graceful-close": {
     "source": "local",
     "directory": "Library/Application Support/Tern/plugins/omp-graceful-close"
+  },
+  "sterna": {
+    "source": "github",
+    "repository": "materemias/sterna",
+    "revision": "ba99d0cad434dc2d56f70f7ad2f429499126fcf3",
+    "hash": "sha256-2Wmix+j3dcwhQsUTEYI7gws++rXAWeLyYQIasYS9VHY=",
+    "directory": "tern"
   }
 }
