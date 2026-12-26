@@ -5,6 +5,7 @@ function run(argv) {
     var aliases = JSON.parse(argv[1]);
     var retired = JSON.parse(argv[2]);
     var files = $.NSFileManager.defaultManager;
+    var changed = false;
 
     function checked(success, error) {
         if (!success || (typeof success === "function" && success.isNil())) {
@@ -34,6 +35,7 @@ function run(argv) {
         var attributes = files.attributesOfItemAtPathError(path, error);
         if (isAliasTo($.NSURL.fileURLWithPath(path), retired[relativePath], attributes, error)) {
             checked(files.removeItemAtPathError(path, error), error);
+            changed = true;
         }
     });
 
@@ -45,22 +47,25 @@ function run(argv) {
         }
 
         var error = Ref();
+        var path = home + "/" + relativePath;
+        var destination = $.NSURL.fileURLWithPath(path);
+        var attributes = files.attributesOfItemAtPathError(path, error);
+        if (isAliasTo(destination, targetPath, attributes, error)) {
+            return;
+        }
+
         var target = $.NSURL.fileURLWithPath(targetPath);
         var bookmark = target.bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(
             $.NSURLBookmarkCreationSuitableForBookmarkFile, $(), $(), error
         );
         checked(bookmark, error);
-
-        var path = home + "/" + relativePath;
-        var destination = $.NSURL.fileURLWithPath(path);
         checked(files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(
             ObjC.unwrap(destination.URLByDeletingLastPathComponent.path), true, $(), error
         ), error);
 
         // Preserve collisions, including broken symlinks. Home Manager normally
         // removes its old store-backed links before this activation entry runs.
-        var attributes = files.attributesOfItemAtPathError(path, error);
-        if (!attributes.isNil() && !isAliasTo(destination, targetPath, attributes, error)) {
+        if (!attributes.isNil()) {
             var stamp = new Date().toISOString().replace(/[-:]/g, "").replace("Z", "000000Z");
             var backup = path + ".pre-nix." + stamp;
             checked(files.moveItemAtPathToPathError(path, backup, error), error);
@@ -68,5 +73,8 @@ function run(argv) {
         }
 
         checked($.NSURL.writeBookmarkDataToURLOptionsError(bookmark, destination, 0, error), error);
+        changed = true;
     });
+
+    return changed ? "changed" : "unchanged";
 }
