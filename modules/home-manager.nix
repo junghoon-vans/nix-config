@@ -62,12 +62,15 @@ let
     "${dockStackRoot}/Development/DataGrip.app" = "/Applications/DataGrip.app";
     "${dockStackRoot}/Development/Headlamp.app" = "/Applications/Headlamp.app";
     "${dockStackRoot}/Development/Kiri.app" = "/Applications/Nix Apps/Kiri.app";
-    "${dockStackRoot}/Development/Terminal.app" = "/System/Applications/Utilities/Terminal.app";
+    "${dockStackRoot}/Development/Zed.app" = "/Applications/Zed.app";
     "${dockStackRoot}/Workspace/ChatGPT.app" = "/Applications/ChatGPT.app";
     "${dockStackRoot}/Workspace/Discord.app" = "/Applications/Discord.app";
     "${dockStackRoot}/Workspace/Notion.app" = "/Applications/Notion.app";
     "${dockStackRoot}/Workspace/Obsidian.app" = "/Applications/Obsidian.app";
     "${dockStackRoot}/Workspace/Telegram.app" = "/Applications/Telegram.app";
+  };
+  retiredDockStackAliases = {
+    "${dockStackRoot}/Development/Terminal.app" = "/System/Applications/Utilities/Terminal.app";
   };
   # Keep upstream's LSP registration; reuse Zed's built-in Go grammar.
   zedGnoManifest = (pkgs.formats.toml { }).generate "extension.toml" (
@@ -192,7 +195,8 @@ in
     run ${pkgs.writeShellScript "update-dock-stacks" (builtins.readFile ../scripts/dock/update-stacks.sh)} \
       ${../scripts/dock/create-stack-aliases.js} \
       ${lib.escapeShellArg homeDirectory} \
-      ${lib.escapeShellArg (builtins.toJSON dockStackAliases)}
+      ${lib.escapeShellArg (builtins.toJSON dockStackAliases)} \
+      ${lib.escapeShellArg (builtins.toJSON retiredDockStackAliases)}
   '';
 
   home.activation.applyTerminalPreferences = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
