@@ -164,15 +164,15 @@ in
             folder = {
               path = "${userHome}/Library/Application Support/DockStacks/Development";
               arrangement = "name";
-              displayas = "stack";
-              showas = "fan";
+              displayas = "folder";
+              showas = "grid";
             };
           }
           {
             folder = {
               path = "${userHome}/Library/Application Support/DockStacks/Workspace";
               arrangement = "name";
-              displayas = "stack";
+              displayas = "folder";
               showas = "grid";
             };
           }

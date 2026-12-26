@@ -3,7 +3,10 @@ set -euo pipefail
 
 alias_script="$1"
 shift
-/usr/bin/osascript -l JavaScript "$alias_script" "$@"
+result=$(/usr/bin/osascript -l JavaScript "$alias_script" "$@")
+if [[ "$result" != changed ]]; then
+    exit 0
+fi
 
 # Scope the restart to the activating user; a headless activation has no Dock.
 user=$(/usr/bin/id -un)
