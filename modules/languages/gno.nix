@@ -6,9 +6,9 @@
 }:
 
 let
-  gnoRev = "fc88fda087bf7cc548bf725bde006feff7643ce9";
+  gnoRev = "0b32dcfaf72d7bd000599e5d4461e1c4c082ccde";
   gnoplsRev = "c06cbb3d2dc5dc986647340b97478ff176ab25e5";
-  gnoHash = "sha256-KsS8+I6LifTzTaXnJVF1zChDIbGNuC8zM6WOjSACfMI=";
+  gnoHash = "sha256-E46pvqNgnf2Kc1v4WJgjGt2EXdzADZLIdYceErYIBE0=";
   gnoVendorHash = "sha256-8Muj+5cpkoWcfexMZNFw5VcIwlOs4W+aDDJAkDaXxTg=";
   gnoplsHash = "sha256-x8xEgj6YNnEpviw2vG5fQMh6wZw/JZKVNnkGI0XsAMg=";
   gnoplsVendorHash = "sha256-BD5lx+iTrj4GInH1gIyjj6B+DLPv3VGs5OpnvM0jFok=";
