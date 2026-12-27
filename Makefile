@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help check inventory inventory-check skills skills-check bootstrap switch nix-upgrade home-manager-backups-cleanup brew-update brew-outdated brew-upgrade
+.PHONY: help check inventory inventory-check skills skills-check bootstrap switch sudo-auth-off sudo-auth-on nix-upgrade home-manager-backups-cleanup brew-update brew-outdated brew-upgrade
 
 help:
 	@printf '%s\n' \
@@ -11,6 +11,8 @@ help:
 	  'make skills-check                               Check skill inventory synchronization without writing' \
 	  'make bootstrap HOST=<host>                      Bootstrap, activate, and deploy locked agent skills' \
 	  'make switch HOST=<host>                         Activate and deploy locked agent skills' \
+	  'make sudo-auth-off                              Allow all sudo commands without authentication for the current user' \
+	  'make sudo-auth-on                               Remove this local exception and clear cached sudo credentials' \
 	  'make nix-upgrade                                Upgrade Determinate Nix if below the required version' \
 	  'make brew-update                                Update only the Homebrew tap pins in flake.lock' \
 	  'make brew-outdated                              List upgrades using the currently activated taps' \
@@ -56,6 +58,14 @@ switch:
 	./scripts/nix/determinate-nix.sh check
 	sudo -H darwin-rebuild switch --flake .#$(HOST)
 	sudo -H nix-env --profile /nix/var/nix/profiles/system --delete-generations +4
+
+sudo-auth-off:
+	/usr/bin/sudo -- /bin/bash ./scripts/nix/passwordless-sudo.sh enable
+	/usr/bin/sudo -n -k -- /usr/bin/true
+
+sudo-auth-on:
+	/usr/bin/sudo -- /bin/bash ./scripts/nix/passwordless-sudo.sh disable
+	/usr/bin/sudo -K
 
 nix-upgrade:
 	./scripts/nix/determinate-nix.sh upgrade
