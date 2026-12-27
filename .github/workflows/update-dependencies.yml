@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [apm, bun, gnomcp, omp, paseo]
+        package: [apm, bun, gnomcp, logi-options-plus, omp, paseo]
     steps:
       - name: Create repository-scoped update token
         id: app-token
