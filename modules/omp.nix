@@ -47,6 +47,15 @@ let
     cp ${unslopUiSource}/LICENSE "$out/LICENSE"
     substituteInPlace "$out/SKILL.md" --replace-fail $'name: unslop\n' $'name: unslop-ui\n'
   '';
+  monitor = pkgs.fetchzip {
+    url = "https://registry.npmjs.org/@sesori/pr-monitor-pi/-/pr-monitor-pi-${monitorRelease.version}.tgz";
+    inherit (monitorRelease) hash;
+  };
+  ompConfig = pkgs.writeText "omp-config.yml" ''
+    ${builtins.readFile ../home/.omp/agent/config.yml}
+    extensions:
+      - ${monitor}
+  '';
   omp = pkgs.stdenvNoCC.mkDerivation {
     pname = "omp";
     inherit (ompRelease) version;
@@ -60,19 +69,8 @@ let
     installPhase = ''
       install -Dm755 "$src" "$out/bin/omp"
       wrapProgram "$out/bin/omp" \
-        --prefix PI_CONFIG_FILES : ${../home/.omp/agent/config.yml}
-    '';
-  };
-  monitor = pkgs.fetchzip {
-    url = "https://registry.npmjs.org/@sesori/pr-monitor-pi/-/pr-monitor-pi-${monitorRelease.version}.tgz";
-    inherit (monitorRelease) hash;
-  };
-  ompPrMonitor = pkgs.writeShellApplication {
-    name = "omp-pr-monitor";
-    meta.description = "Launch Oh My Pi with opt-in GitHub PR monitoring";
-    runtimeEnv.SESORI_PR_MONITOR_AUTO_MERGE = "0";
-    text = ''
-      exec ${lib.getExe cfg.package} --extension ${monitor} "$@"
+        --prefix PI_CONFIG_FILES : ${ompConfig} \
+        --set SESORI_PR_MONITOR_AUTO_MERGE 0
     '';
   };
 in
@@ -89,7 +87,6 @@ in
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [
       cfg.package
-      ompPrMonitor
       wiki
     ];
     home-manager.users.${user}.home.file = {
