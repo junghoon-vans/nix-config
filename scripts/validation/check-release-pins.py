@@ -7,12 +7,14 @@ import re
 from pathlib import Path
 
 pins = json.loads(Path("release-pins.json").read_text())
-expected = {"agent-desktop", "apm", "bun", "egoLite", "gnomcp", "kiri", "obsidian-wiki", "officecli", "omp", "omp-pr-monitor", "openmarket", "paseo", "sem", "tern"}
+expected = {"agent-desktop", "apm", "bun", "egoLite", "gnomcp", "kiri", "logi-options-plus", "obsidian-wiki", "officecli", "omp", "omp-pr-monitor", "openmarket", "paseo", "sem", "tern"}
 if not isinstance(pins, dict) or pins.keys() != expected:
     raise SystemExit("release-pins.json must contain exactly the supported packages")
 
 for name, pin in pins.items():
     fields = {"version", "hash", "skillHash"} if name == "officecli" else {"version", "hash"}
+    if name == "logi-options-plus":
+        fields |= {"archiveVersion"}
     if name == "sem":
         fields = {"version", "hash", "licenseHash"}
     if name == "tern":
@@ -26,7 +28,12 @@ for name, pin in pins.items():
         or not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{7}", pin["buildId"])
     ):
         raise SystemExit("tern: invalid build ID")
-    for field in fields - {"version", "buildId"}:
+    if name == "logi-options-plus" and (
+        not isinstance(pin["archiveVersion"], str)
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", pin["archiveVersion"])
+    ):
+        raise SystemExit("logi-options-plus: invalid archive version ID")
+    for field in fields - {"version", "buildId", "archiveVersion"}:
         digest = pin[field]
         if not isinstance(digest, str) or not digest.startswith("sha256-"):
             raise SystemExit(f"{name}.{field}: expected sha256 SRI hash")

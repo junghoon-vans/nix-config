@@ -23,6 +23,11 @@
     "version": "0.2.2",
     "hash": "sha256-Dw7Tn8CPlxwz6tYDccnVh2jZk6hTQH4Tb2P2Kn7cmGQ="
   },
+  "logi-options-plus": {
+    "version": "3.0.1033036",
+    "archiveVersion": "3v0BcntN.XafqimZ0jJs3lP.bSPzI2ce",
+    "hash": "sha256-0t05bAWqp9EAzrfKWhx3+rSoaVcqi0sFxL3APwSL5WM="
+  },
   "obsidian-wiki": {
     "version": "2026.11.9",
     "hash": "sha256-raFU8Urf7J996vKZXpbnsVjnkSW0xqSEO06iSRkds1k="

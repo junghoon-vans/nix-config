@@ -8,6 +8,12 @@
 let
   userHome = config.users.users.${config.system.primaryUser}.home;
   appStoreIDs = map toString (builtins.attrValues config.homebrew.masApps);
+  logiOptions = (builtins.fromJSON (builtins.readFile ../release-pins.json)).logi-options-plus;
+  logiOptionsArchive = pkgs.fetchurl {
+    name = "logi-options-plus-offline.zip";
+    url = "https://download01.logi.com/web/ftp/pub/techsupport/optionsplus/logioptionsplus_installer_offline.zip?versionId=${logiOptions.archiveVersion}";
+    inherit (logiOptions) hash;
+  };
   homeManagerBackup = pkgs.writeShellScript "home-manager-backup" ''
     target="$1"
     backup="''${target}.pre-nix.$(${pkgs.coreutils}/bin/date -u +%Y%m%dT%H%M%S.%NZ)"
@@ -98,7 +104,6 @@ in
       "slack"
       "telegram"
       "displaylink"
-      "logi-options+"
       "font-fira-code-nerd-font"
       "font-d2coding"
     ];
@@ -126,6 +131,11 @@ in
       '';
 
       extraActivation.text = ''
+        ${pkgs.bash}/bin/bash ${../scripts/nix/install-logi-options-plus.sh} \
+          ${logiOptionsArchive} ${lib.escapeShellArg logiOptions.version} \
+          ${lib.escapeShellArg "${config.homebrew.prefix}/bin/brew"} \
+          ${lib.escapeShellArg config.system.primaryUser}
+
         if sudo --user=${config.system.primaryUser} --set-home \
           ${config.homebrew.prefix}/bin/brew list --cask paseo >/dev/null 2>&1; then
           sudo --user=${config.system.primaryUser} --set-home \
