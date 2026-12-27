@@ -57,7 +57,8 @@ switch:
 	@test -n "$(HOST)" || { printf '%s\n' 'Set HOST, for example: make switch HOST=junghoonui-MacBookAir' >&2; exit 2; }
 	./scripts/nix/determinate-nix.sh check
 	sudo -H darwin-rebuild switch --flake .#$(HOST)
-	sudo -H nix-env --profile /nix/var/nix/profiles/system --delete-generations +4
+	sudo -H nix-env --profile /nix/var/nix/profiles/system --delete-generations old
+	sudo -H nix-collect-garbage
 
 sudo-auth-off:
 	/usr/bin/sudo -- /bin/bash ./scripts/nix/passwordless-sudo.sh enable
