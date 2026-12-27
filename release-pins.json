@@ -4,8 +4,8 @@
     "hash": "sha256-e+44UZbXtHjegM8FykMEqqOPDrpZOzQGrTwkfBdzvhk="
   },
   "apm": {
-    "version": "1.0.1",
-    "hash": "sha256-9c0KwP0vyxU3ZWPGJi6Jqt2zTftyx6lMDPpiBhSLRJA="
+    "version": "1.0.2",
+    "hash": "sha256-hios33eM4YRvxRm5bAOEyADmu7g4pZfmpdX2MazlEu8="
   },
   "bun": {
     "version": "1.5.0",
