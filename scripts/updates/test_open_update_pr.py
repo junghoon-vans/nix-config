@@ -120,9 +120,9 @@ class OpenUpdatePRTests(unittest.TestCase):
         env.update(overrides)
         return env
 
-    def run_helper(self, env):
+    def run_helper(self, env, *args):
         return subprocess.run(
-            ["bash", str(HELPER), BRANCH, "automated update", TARGET],
+            ["bash", str(HELPER), *args, BRANCH, "automated update", TARGET],
             cwd=self.repo, env=env, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
@@ -160,6 +160,15 @@ class OpenUpdatePRTests(unittest.TestCase):
         self.assertIn("--title chore(deps): update example --body", calls)
         self.assertNotIn("| unchanged |", calls)
         self.assertEqual(self.git(self.repo, "log", "-1", "--format=%s"), "chore(deps): update example")
+
+    def test_manual_review_pr_opens_without_enabling_automerge(self):
+        (self.repo / TARGET).write_text(grouped_plugin_source("new"))
+        env = self.helper_env(GH_APP_SLUG="dependency-updates")
+        result = self.run_helper(env, "--no-auto-merge")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pr create --base main", self.gh_log.read_text())
+        self.assertFalse(Path(env["GH_MUTATION_LOG"]).exists())
 
     def test_invalid_metadata_stops_before_github_branch_or_push(self):
         (self.repo / TARGET).write_text("not json")
