@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  osConfig,
   pkgs,
   ...
 }:
@@ -24,17 +25,23 @@ let
       inherit (plugin) hash;
     };
 
-  # Sterna starts Python from the Tern GUI as well as from an omp shell.
-  # Use the workstation interpreter even when an app inherits a minimal PATH.
-  sterna = pkgs.runCommand "sterna-source" { } ''
-    cp -R --no-preserve=mode ${githubSource "sterna" plugins.sterna} "$out"
-    substituteInPlace "$out/tern/host.luau" \
-      --replace-fail 'tern.getenv("PATH") or "", "[^:]+"' '"${pkgs.python313}/bin:" .. (tern.getenv("PATH") or ""), "[^:]+"'
-    substituteInPlace "$out/tern/window.luau" \
-      --replace-fail 'else "python3")' 'else "${pkgs.python313}/bin/python3")'
-    substituteInPlace "$out/omp-extension/waitingfor.ts" \
-      --replace-fail ': ["python3"];' ': ["${pkgs.python313}/bin/python3"];'
-  '';
+  # GUI launches can inherit a minimal PATH without the managed Python or omp.
+  omp = osConfig.workstation.omp;
+  sterna = pkgs.runCommand "sterna-source" { } (
+    ''
+      cp -R --no-preserve=mode ${githubSource "sterna" plugins.sterna} "$out"
+      substituteInPlace "$out/tern/host.luau" \
+        --replace-fail 'tern.getenv("PATH") or "", "[^:]+"' '"${pkgs.python313}/bin:" .. (tern.getenv("PATH") or ""), "[^:]+"'
+      substituteInPlace "$out/tern/window.luau" \
+        --replace-fail 'else "python3")' 'else "${pkgs.python313}/bin/python3")'
+      substituteInPlace "$out/omp-extension/waitingfor.ts" \
+        --replace-fail ': ["python3"];' ': ["${pkgs.python313}/bin/python3"];'
+    ''
+    + lib.optionalString omp.enable ''
+      substituteInPlace "$out/contents/scripts/sterna_fetch.py" \
+        --replace-fail 'shutil.which("omp") if source' '(shutil.which("omp") or "${lib.getExe omp.package}") if source'
+    ''
+  );
 
   packageFor =
     id: plugin:

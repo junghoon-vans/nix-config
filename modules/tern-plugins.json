@@ -12,8 +12,8 @@
   "sterna": {
     "source": "github",
     "repository": "materemias/sterna",
-    "revision": "ba99d0cad434dc2d56f70f7ad2f429499126fcf3",
-    "hash": "sha256-2Wmix+j3dcwhQsUTEYI7gws++rXAWeLyYQIasYS9VHY=",
+    "revision": "ee93923ed0cb554ad7b57a13ea7a6ef873323655",
+    "hash": "sha256-XJ4b9iX1fB61zssViVf4QPqTThdNK6qtwzqbqcsZP7E=",
     "directory": "tern"
   }
 }
