@@ -58,6 +58,7 @@ switch:
 	./scripts/nix/determinate-nix.sh check
 	sudo -H darwin-rebuild switch --flake .#$(HOST)
 	sudo -H nix-env --profile /nix/var/nix/profiles/system --delete-generations old
+	sudo -H nix-collect-garbage
 
 sudo-auth-off:
 	/usr/bin/sudo -- /bin/bash ./scripts/nix/passwordless-sudo.sh enable
