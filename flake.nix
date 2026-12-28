@@ -112,6 +112,7 @@
       };
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
+          bun
           deadnix
           nixfmt
           (python3.withPackages (ps: [

@@ -91,7 +91,9 @@ in
     ];
     home-manager.users.${user}.home.file = {
       ".omp/agent/extensions/agent-wiki.ts".source = ../home/.omp/agent/extensions/agent-wiki.ts;
+      ".omp/agent/extensions/pr-workflow.ts".source = ../home/.omp/agent/extensions/pr-workflow.ts;
       ".omp/agent/skills/ego-browser".source = egoSkill;
+      ".omp/agent/skills/pr-workflow".source = ../home/.omp/agent/skills/pr-workflow;
       ".omp/agent/skills/unslop-ui".source = unslopUiSkill;
       ".omp/agent/skills/llm-wiki".source = "${wikiSkills}/llm-wiki";
       ".omp/agent/skills/wiki-capture".source = "${wikiSkills}/wiki-capture";
