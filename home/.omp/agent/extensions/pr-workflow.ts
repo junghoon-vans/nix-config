@@ -453,6 +453,30 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     };
   }
 
+  const scheduler = randomUUID();
+  type RereviewJob = { status: "pending" | "failed"; replyUrl: string; owner?: { pid: number; token: string } };
+  const owner = { pid: process.pid, token: scheduler };
+
+  function schedulerAlive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ESRCH") return false;
+      throw error;
+    }
+  }
+
+  async function replaceRereviewJob(path: string, job: RereviewJob & { reason?: string }) {
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify(job), { flag: "wx", mode: 0o600 });
+      await rename(temporary, path);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
   function scheduleRereview(pr: PullRequest, head: string, replyUrl: string) {
     pi.sendMessage({
       customType: messageType,
@@ -522,13 +546,16 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
         await withDeliveryLock(dir, async () => {
           if (await stat(`${dir}.merged`, { throwIfNoEntry: false }) ||
               await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return;
-          const queued = await readJson<{ status: string; replyUrl: string }>(join(root, entry));
+          const path = join(root, entry);
+          const queued = await readJson<RereviewJob>(path);
           if (queued?.status !== "pending") return;
           const pending = await activeClaim(dir, head, join(dir, `${head}.claim.json`));
           if (pending.claim && (!pending.claim.prepared || pending.marker)) {
             ctx.ui.notify(`Slack re-review for ${pr.url} at ${head} may already have started. Reconcile it without resending.`, "warning");
             return;
           }
+          if (queued.owner && schedulerAlive(queued.owner.pid)) return;
+          await replaceRereviewJob(path, { ...queued, owner });
           scheduleRereview(pr, head, queued.replyUrl);
         });
       }
@@ -573,12 +600,12 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
         const receipt = /^(?:Replied on thread [\w-]+|Posted a PR comment on [^\s:]+): ((https:\/\/github\.com\/[\w-]+\/[\w.-]+\/pull\/\d+)#(?:discussion_r|issuecomment-)\d+)\s*$/.exec(text.text);
         const target = receipt && pullRequest(receipt[2]);
         if (!target) return;
+        intakeReply = receipt[1];
         const route = await routeFor(target);
         if (!route) return;
         const dir = stateDirectory(target);
         const opening = await readJson<Receipt>(join(dir, "opened.receipt.json"));
         if (!opening || opening.channel !== route.channel || opening.workspace !== route.workspace) return;
-        intakeReply = receipt[1];
         const view = await pi.exec("gh", ["pr", "view", target.url, "--json", "url,state,isDraft,headRefOid"], {
           cwd: ctx.cwd, timeout: 5000,
         });
@@ -597,7 +624,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return false;
           await mkdir(dir, { recursive: true, mode: 0o700 });
           try {
-            await writeFile(join(dir, `${head}.rereview.json`), JSON.stringify({ status: "pending", replyUrl }), {
+            await writeFile(join(dir, `${head}.rereview.json`), JSON.stringify({ status: "pending", replyUrl, owner }), {
               flag: "wx", mode: 0o600,
             });
             return true;
@@ -717,9 +744,10 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           return await withDeliveryLock(dir, async () => {
             if (await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return result("Slack delivery already recorded.");
             const path = join(dir, `${head}.rereview.json`);
-            const queued = await readJson<{ replyUrl: string }>(path);
+            const queued = await readJson<RereviewJob>(path);
             if (!queued) return result("No queued Slack re-review for this PR head.");
-            await writeFile(path, JSON.stringify({ ...queued, status: "failed", reason }), { mode: 0o600 });
+            if (queued.owner?.token !== scheduler) return result("Only the scheduled owner can report this Slack re-review failure.");
+            await replaceRereviewJob(path, { ...queued, status: "failed", reason });
             return result("Slack re-review failure recorded; an uncertain delivery must not be retried.");
           });
         }

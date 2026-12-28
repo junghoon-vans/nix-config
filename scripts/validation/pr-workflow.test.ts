@@ -394,10 +394,20 @@ test("successful monitor replies request Slack re-review even at the original he
   expect(omp.messages[0]).toContain("Do not wait for CI or require a new commit");
   const restarted = session();
   await restarted.restart();
-  expect(restarted.messages).toHaveLength(1);
+  expect(restarted.messages).toHaveLength(0);
   const marker = join(scratch, "omp-pr-workflow", "example", "repo", "7", `${openHead}.rereview.json`);
-  expect(JSON.parse(await readFile(marker, "utf8")).status).toBe("pending");
-  await omp.raw("report_rereview_failure", { headSha: openHead, reason: "Thread composer unavailable" });
+  const queued = JSON.parse(await readFile(marker, "utf8"));
+  expect(queued.status).toBe("pending");
+  const failure = { headSha: openHead, reason: "Thread composer unavailable" };
+  expect((await restarted.raw("report_rereview_failure", failure)).content[0].text).toContain("Only the scheduled owner");
+  const child = Bun.spawn([process.execPath, "-e", ""], { stdout: "ignore" });
+  await child.exited;
+  await writeFile(marker, JSON.stringify({ ...queued, owner: { ...queued.owner, pid: child.pid } }));
+  const competitor = session();
+  await Promise.all([restarted.restart(), competitor.restart()]);
+  expect(restarted.messages.length + competitor.messages.length).toBe(1);
+  const recoveredOwner = restarted.messages.length ? restarted : competitor;
+  await recoveredOwner.raw("report_rereview_failure", failure);
   expect(JSON.parse(await readFile(marker, "utf8"))).toMatchObject({
     status: "failed", reason: "Thread composer unavailable",
   });
