@@ -454,8 +454,11 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
   }
 
   const scheduler = randomUUID();
-  type RereviewJob = { status: "pending" | "failed"; replyUrl: string; owner?: { pid: number; token: string } };
-  const owner = { pid: process.pid, token: scheduler };
+  type SchedulerOwner = { pid: number; token: string; session: string };
+  function schedulerOwner(ctx: ExtensionContext): SchedulerOwner {
+    return { pid: process.pid, token: scheduler, session: ctx.sessionManager.getSessionId() };
+  }
+  type RereviewJob = { status: "pending" | "failed"; replyUrl: string; owner?: SchedulerOwner };
 
   function schedulerAlive(pid: number): boolean {
     try {
@@ -554,7 +557,11 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             ctx.ui.notify(`Slack re-review for ${pr.url} at ${head} may already have started. Reconcile it without resending.`, "warning");
             return;
           }
-          if (queued.owner && schedulerAlive(queued.owner.pid)) return;
+          const owner = schedulerOwner(ctx);
+          const previous = queued.owner;
+          // A switch discards the previous session's queued follow-up in this extension instance.
+          if (previous && !(previous.token === scheduler && previous.session !== owner.session) &&
+              schedulerAlive(previous.pid)) return;
           await replaceRereviewJob(path, { ...queued, owner });
           scheduleRereview(pr, head, queued.replyUrl);
         });
@@ -624,7 +631,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return false;
           await mkdir(dir, { recursive: true, mode: 0o700 });
           try {
-            await writeFile(join(dir, `${head}.rereview.json`), JSON.stringify({ status: "pending", replyUrl, owner }), {
+            await writeFile(join(dir, `${head}.rereview.json`), JSON.stringify({ status: "pending", replyUrl, owner: schedulerOwner(ctx) }), {
               flag: "wx", mode: 0o600,
             });
             return true;
@@ -746,7 +753,9 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             const path = join(dir, `${head}.rereview.json`);
             const queued = await readJson<RereviewJob>(path);
             if (!queued) return result("No queued Slack re-review for this PR head.");
-            if (queued.owner?.token !== scheduler) return result("Only the scheduled owner can report this Slack re-review failure.");
+            if (queued.owner?.token !== scheduler || queued.owner.session !== ctx.sessionManager.getSessionId()) {
+              return result("Only the scheduled owner can report this Slack re-review failure.");
+            }
             await replaceRereviewJob(path, { ...queued, status: "failed", reason });
             return result("Slack re-review failure recorded; an uncertain delivery must not be retried.");
           });
@@ -888,6 +897,13 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           if (await readJson<Receipt>(receiptPath)) return result("Delivery already recorded; do not send again.");
           if (started) {
             if (params.action === "begin_delivery") {
+              if (match[3] !== "opened") {
+                const queued = await readJson<RereviewJob>(join(dir, `${match[3]}.rereview.json`));
+                if (queued?.owner && (queued.owner.token !== scheduler ||
+                    queued.owner.session !== ctx.sessionManager.getSessionId())) {
+                  return result("This Slack re-review is scheduled in another session; do not send.");
+                }
+              }
               try {
                 await writeFile(started, "", { flag: "wx", mode: 0o600 });
               } catch (error) {

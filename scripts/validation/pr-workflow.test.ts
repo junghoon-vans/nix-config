@@ -83,8 +83,8 @@ function session() {
   return {
     remote, messages, mcpTools,
     warnings,
-    async restart() {
-      await recovery?.({}, { ...main, ui: { notify(message) { warnings.push(message); } } });
+    async restart(ctx = main) {
+      await recovery?.({}, { ...ctx, ui: { notify(message) { warnings.push(message); } } });
     },
     prompt(reason = "prompt", ctx = main) {
       return beforePrompt?.({ reason }, ctx)?.message;
@@ -422,15 +422,20 @@ test("successful monitor replies request Slack re-review even at the original he
   expect(next.messages).toHaveLength(0);
   const recovered = await next.raw("request_rereview", { headSha: openHead });
   expect(recovered.details?.ticket).toBe(claim.details?.ticket);
-  await next.raw("begin_delivery", { ticket: recovered.details!.ticket });
+  await recoveredOwner.raw("begin_delivery", { ticket: recovered.details!.ticket });
   await next.event({ ...shell, content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-124` }] });
   expect(next.messages).toHaveLength(0);
   next.remote.headRefOid = "c".repeat(40);
   await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" },
     content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-125` }] });
   expect(next.messages).toHaveLength(1);
-  const started = await next.raw("request_rereview", { headSha: next.remote.headRefOid });
-  await next.raw("begin_delivery", { ticket: started.details!.ticket });
+  const switched = { ...main, sessionManager: { ...main.sessionManager, getSessionId: () => "switched" } };
+  await next.restart(switched);
+  expect(next.messages).toHaveLength(2);
+  const started = await next.raw("request_rereview", { headSha: next.remote.headRefOid }, switched);
+  const start = { ticket: started.details!.ticket };
+  expect((await next.raw("begin_delivery", start)).content[0].text).toContain("another session");
+  expect((await next.raw("begin_delivery", start, switched)).content[0].text).toContain("send once now");
   const afterStart = session();
   await afterStart.restart();
   expect(afterStart.messages).toEqual([]);
