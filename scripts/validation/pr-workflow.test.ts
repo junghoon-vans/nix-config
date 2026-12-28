@@ -214,7 +214,8 @@ test("detects successful standalone gh PR creation without accepting drafts or u
   await notify(command, `${prUrl}\n`);
   await notify(`gh pr create --title "Fix A & B" --body '### Summary\n- Fix A | B\n- Keep the existing behavior'`);
   await notify(String.raw`gh pr create --title "Fix \"A\" & B" --body "Summary"`);
-  expect(omp.messages).toEqual(Array(3).fill(`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`));
+  await notify(String.raw`gh pr create --title "Fix C:\Temp path" --body "Summary"`);
+  expect(omp.messages).toEqual(Array(4).fill(`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`));
 });
 
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
