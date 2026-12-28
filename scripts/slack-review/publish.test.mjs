@@ -10,7 +10,9 @@ const account = 'reviewer';
 const channel = { workspace: 'T123', channel: 'C123' };
 const policy = publicationPolicy({ account, routes: { 'example-org/example-repo': channel } });
 const approve = { url, head, base, event: 'APPROVE' };
-const changes = { ...approve, event: 'REQUEST_CHANGES', body: 'file.js:10 — missing input check.' };
+const finding = { path: 'file.js', line: 10, side: 'RIGHT', blocking: true, body: 'Reject an absent value before reading its length.' };
+const changes = { ...approve, event: 'REQUEST_CHANGES', comments: [finding] };
+const patch = '@@ -8,2 +8,3 @@\n unchanged\n-old\n+replacement\n+added';
 const root = { ts: '1.1', text: url, user: 'U123' };
 const envelope = (fields = {}, context = []) => ({ type: 'slack.message', identity: { team_id: 'T123', user_id: 'U456' },
   slack: { team_id: 'T123', channel_id: 'C123', sender_id: 'U123', text: `<${url}|PR>`, ...fields }, context });
@@ -21,6 +23,10 @@ function github({ author = 'contributor', revision = head, baseRevision = base, 
   const writes = [];
   const api = async (path, { body, paginate } = {}) => {
     if (path === 'user') return { login: authenticated };
+    if (path.endsWith('/files')) {
+      assert.equal(paginate, true);
+      return [{ filename: 'file.js', patch }];
+    }
     if (path.endsWith('/reviews')) {
       if (!body) {
         assert.equal(paginate, true);
@@ -51,7 +57,8 @@ test('publishes change requests and supersedes its own earlier verdict on the sa
   const { api, writes } = github({ reviews: [storedReview('APPROVED', 20)] });
   const source = envelope({ is_reply: true, thread_ts: '1.1', text: 'Please recheck the fix' }, [root]);
   assert.deepEqual(await run(changes, source, api), [`CHANGES_REQUESTED: ${url}#pullrequestreview-101`]);
-  assert.deepEqual(writes, [{ event: 'REQUEST_CHANGES', commit_id: head, body: changes.body }]);
+  assert.deepEqual(writes, [{ event: 'REQUEST_CHANGES', commit_id: head, body: 'Blocking findings are listed inline.',
+    comments: [{ path: 'file.js', line: 10, side: 'RIGHT', body: finding.body }] }]);
 });
 
 test('out-of-scope, quoted, alternate, bot, and ambiguous targets do not reach GitHub', async () => {
@@ -68,7 +75,8 @@ test('out-of-scope, quoted, alternate, bot, and ambiguous targets do not reach G
     [approve, envelope({ is_reply: true, thread_ts: '1.1', text: 'recheck' }, [{ ...root, text: `${url} ${other}` }])],
     [approve, envelope({ is_reply: true, thread_ts: '1.1', text: 'recheck' }, [{ ...root, automated: true }])],
     [changes, envelope({ is_reply: true, thread_ts: '1.1', text: url }, [{ ...root, text: other }])],
-    [{ ...changes, body: '' }, envelope()],
+    [{ ...changes, comments: [] }, envelope()],
+    [{ ...approve, comments: [finding] }, envelope()],
   ];
   for (const [proposal, source] of cases) {
     const calls = [];
@@ -111,6 +119,67 @@ test('invalid wildcard, duplicate canonical keys and mistyped routes fail closed
   ]) {
     assert.throws(() => publicationPolicy({ account, routes }), /Invalid local publication route/);
   }
+});
+
+test('validates both diff sides and defers the entire review on an invalid anchor or moving PR', async () => {
+  const suggestions = github();
+  const left = { ...finding, line: 9, side: 'LEFT', blocking: false };
+  await run({ ...approve, comments: [left] }, envelope(), suggestions.api);
+  assert.deepEqual(suggestions.writes, [{ event: 'APPROVE', commit_id: head,
+    comments: [{ path: 'file.js', line: 9, side: 'LEFT', body: finding.body }] }]);
+
+  for (const comment of [{ ...finding, side: 'LEFT' }, { ...finding, path: 'unrelated.js' }, { ...finding, line: 99 }]) {
+    const { api, writes } = github();
+    assert.match((await run({ ...changes, comments: [comment] }, envelope(), api))[0], /diff에 없어 미게시/);
+    assert.deepEqual(writes, []);
+  }
+
+  const { api, writes } = github();
+  let moved = false;
+  const result = await run(changes, envelope(), async (path, options) => {
+    const data = await api(path, options);
+    if (path.endsWith('/files')) moved = true;
+    return path.endsWith('/pulls/5') && moved ? { ...data, head: { sha: 'c'.repeat(40) } } : data;
+  });
+  assert.match(result[0], /리비전이 변경되어 미게시/);
+  assert.deepEqual(writes, []);
+});
+
+test('reconciles only the publishing account’s fixed threads even when the approval already exists', async () => {
+  const { api, writes } = github({ reviews: [storedReview('APPROVED', 20)] });
+  const mutations = [];
+  const pr = { url, state: 'OPEN', author: { login: 'contributor' }, headRefOid: head, baseRefOid: base };
+  const thread = id => ({ id, isResolved: id === 'resolved', viewerCanResolve: id !== 'no-permission',
+    pullRequest: id === 'foreign-pr' ? { ...pr, url: other } : id === 'stale' ? { ...pr, headRefOid: 'c'.repeat(40) } : pr,
+    comments: { nodes: [{ author: { login: id === 'other-author' ? 'contributor' : account },
+      replyTo: id === 'owned-reply' ? { id: 'other-root' } : null }] } });
+  const ids = ['ours', 'other-author', 'foreign-pr', 'no-permission', 'stale', 'resolved', 'owned-reply', 'ours'];
+  const proposal = { ...approve, resolutions: ids.map(id => ({ id, evidence: 'The current handler validates before dereferencing.' })) };
+  const [result] = await run(proposal, envelope(), async (path, options) => {
+    if (path !== 'graphql') return api(path, options);
+    const { query, variables: { id } } = options.body;
+    if (query.includes('mutation')) {
+      mutations.push(id);
+      throw new Error('Response lost after resolution');
+    }
+    return { data: { node: { ...thread(id), isResolved: mutations.includes(id) || thread(id).isResolved } } };
+  });
+  assert.deepEqual(writes, []);
+  assert.deepEqual(mutations, ['ours']);
+  assert.match(result, /이미 게시됨: .*스레드 1개 해결, 5개 미확인\/보류/);
+});
+
+test('never resolves before a new review is confirmed', async () => {
+  const { api, writes } = github({ reject: true });
+  let threadCalls = 0;
+  const [status] = await run({ ...approve, resolutions: [{ id: 'ours', evidence: 'The fix covers the failing path.' }] },
+    envelope(), async (path, options) => {
+      if (path === 'graphql') threadCalls++;
+      return api(path, options);
+    });
+  assert.match(status, /게시 확인 실패/);
+  assert.equal(writes.length, 1);
+  assert.equal(threadCalls, 0);
 });
 
 test('wrong account, self-authorship, closed PR, stale base/head and cancelled publication cannot write', async () => {

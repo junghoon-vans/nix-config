@@ -33,23 +33,38 @@ buildNpmPackage {
     # Handle publication between model output and the connector's Slack reply.
     cp ${../scripts/slack-review/publish.mjs} src/publish.mjs
     substituteInPlace src/adapters.mjs \
+      --replace-fail 'Return a JSON object with one field, "reply": a Slack message string, or null to stay silent.' \
+        'Return a JSON object with "reply": a Slack message string or null to stay silent, and any additional fields specified by the reviewer policy.' \
+      --replace-fail 'slack: envelope.slack, context: envelope.context })' \
+        'slack: envelope.slack, context: envelope.context, publication: envelope.publication })' \
       --replace-fail 'return verifyAdapterReply({ ...reply, session_id: sessionId || undefined });' \
         'return { ...verifyAdapterReply({ ...reply, session_id: sessionId || undefined }), reviews: adapter.type === "omp" ? reply.reviews : undefined };'
     substituteInPlace src/engine.mjs \
       --replace-fail "import { dispatch } from './adapters.mjs';" \
-        "import { dispatch, runProcess } from './adapters.mjs'; import { handlePublication } from './publish.mjs';" \
+        "import { dispatch, runProcess } from './adapters.mjs'; import { handlePublication, publicationContext } from './publish.mjs';" \
+      --replace-fail '      const result = await this.dispatchRun(agent.adapter, envelope, { signal });' \
+        '      if (agent.adapter.type === "omp") envelope.publication = await publicationContext(envelope, runProcess, signal);
+      if (!this.store.current(job) || signal.aborted) return;
+      const result = await this.dispatchRun(agent.adapter, envelope, { signal });' \
       --replace-fail '      this.acceptReply(job, result);' \
         '      if (agent.adapter.type === "omp") {
         const current = () => !signal.aborted && this.store.current(job);
         const statuses = await handlePublication(result.reviews, envelope, runProcess, signal, current);
         if (!current()) return;
-        if (statuses.length) {
-          const status = "GitHub: " + statuses.join("\n");
-          const combined = [result.reply, status].filter(Boolean).join("\n\n");
-          result.reply = combined.length <= 12000 ? combined : status.slice(0, 12000);
-        }
+        for (const status of statuses) console.log(JSON.stringify({ delivery: job.id, review: status }));
       }
-      this.acceptReply(job, result);'
+      this.acceptReply(job, result);' \
+      --replace-fail '    const result = verifyAdapterReply(creating ? { ...raw, reply: null } : raw);' \
+        '    const receiveOnly = process.env.SLACK_REVIEW_RECEIVE_ONLY === "1";
+    const result = verifyAdapterReply(creating || receiveOnly ? { ...raw, reply: null } : raw);' \
+      --replace-fail 'const reaction = !creating && !result.reply' \
+        'const reaction = !receiveOnly && !creating && !result.reply' \
+      --replace-fail '    const event = JSON.parse(job.event), { token } = this.store.get' \
+        '    if (process.env.SLACK_REVIEW_RECEIVE_ONLY === "1") {
+      this.store.updateJob(job.id, { status: "skipped", error: "", reply: null, reaction: null });
+      return;
+    }
+    const event = JSON.parse(job.event), { token } = this.store.get'
     substituteInPlace src/slack.mjs \
       --replace-fail '({ user: m.user || m.bot_id ||' '({ automated: Boolean(m.bot_id || m.app_id || m.subtype === "bot_message"), user: m.user || m.bot_id ||'
   '';

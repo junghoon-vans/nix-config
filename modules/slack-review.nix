@@ -94,6 +94,7 @@ in
         PATH = "${worker}/bin:/usr/bin:/bin";
         SLACK_REVIEW_PUBLISH_CONFIG = "${home}/.config/omp-slack-review/config.json";
         SLACK_REVIEW_GH = lib.getExe publishGh;
+        SLACK_REVIEW_RECEIVE_ONLY = "1";
       };
       Umask = 63; # 077 octal: keep receiver state and logs private.
       RunAtLoad = true;
