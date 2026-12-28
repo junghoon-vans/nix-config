@@ -11,6 +11,7 @@ help:
 	  'make skills-check                               Check skill inventory synchronization without writing' \
 	  'make bootstrap HOST=<host>                      Bootstrap, activate, and deploy locked agent skills' \
 	  'make switch HOST=<host>                         Activate and deploy locked agent skills' \
+	  'make apple-intelligence-off                     Review and confirm Apple Intelligence model removal' \
 	  'make sudo-auth-off                              Allow all sudo commands without authentication for the current user' \
 	  'make sudo-auth-on                               Remove this local exception and clear cached sudo credentials' \
 	  'make nix-upgrade                                Upgrade Determinate Nix if below the required version' \
@@ -38,6 +39,10 @@ skills:
 
 skills-check:
 	python3 -B scripts/docs/update-skills.py --check
+
+.PHONY: apple-intelligence-off
+apple-intelligence-off:
+	removemacai off
 
 .PHONY: worktree-report worktree-cleanup
 worktree-report:
