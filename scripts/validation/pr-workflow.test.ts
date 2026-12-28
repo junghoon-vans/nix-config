@@ -145,6 +145,32 @@ for (const state of ["MERGED", "CLOSED"]) {
   });
 }
 
+test("a killed lock owner does not block reservations or merge cleanup", async () => {
+  const omp = session();
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+  const holdAndKill = async () => {
+    const child = Bun.spawn([
+      process.execPath, "-e",
+      'import { Database } from "bun:sqlite"; const lock = new Database(process.argv[1]); lock.run("BEGIN IMMEDIATE"); console.log("locked"); await Bun.stdin.text();',
+      `${dir}.lock.sqlite`,
+    ], { stdin: "pipe", stdout: "pipe" });
+    const reader = child.stdout.getReader();
+    try {
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("locked");
+    } finally {
+      child.kill("SIGKILL");
+      reader.releaseLock();
+      await child.exited;
+    }
+  };
+  await mkdir(join(dir, ".."), { recursive: true });
+  await holdAndKill();
+  expect((await omp.run("share")).details?.ticket).toBeDefined();
+  await holdAndKill();
+  await omp.report(`[PR Monitor] [example/repo#7](${prUrl}) — "Test" — MERGED\n- Monitor stopped: PR merged`);
+  await expect(readFile(join(dir, "opened.claim.json"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 test("manual flush cleans terminal reports only, including mixed flush-all results and the shell bridge", async () => {
   const omp = session();
   const report = (n: number, state: string) =>

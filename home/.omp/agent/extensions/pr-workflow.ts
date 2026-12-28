@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -402,16 +403,24 @@ ${org ? "" : `<label>Routing <select name="mode">
   const lastReply = new Map<string, string>();
   let registry: { session: string; at: number; names: string[] } | undefined;
   let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
-  // Keep the merge marker beside the delivery directory so other sessions cannot
-  // recreate it using an OPEN snapshot that predates cleanup.
   async function withDeliveryLock<T>(dir: string, apply: () => Promise<T>): Promise<T> {
     await mkdir(dirname(dir), { recursive: true, mode: 0o700 });
-    const lock = `${dir}.lock`;
-    await mkdir(lock, { mode: 0o700 });
+    // The SQLite file stays put; the OS releases its lock even on SIGKILL.
+    const lock = new Database(`${dir}.lock.sqlite`);
     try {
+      for (let attempts = 0; ; attempts++) {
+        try {
+          lock.run("BEGIN IMMEDIATE");
+          break;
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "SQLITE_BUSY") || attempts === 39) throw error;
+          // A synchronous busy timeout could block the current holder's JS callbacks.
+          await delay(25);
+        }
+      }
       return await apply();
     } finally {
-      await rmdir(lock);
+      lock.close();
     }
   }
 
@@ -429,15 +438,7 @@ ${org ? "" : `<label>Routing <select name="mode">
       // Record the irreversible merge first, even if a writer currently holds the lock.
       await mkdir(dirname(dir), { recursive: true, mode: 0o700 });
       await writeFile(`${dir}.merged`, "", { mode: 0o600 });
-      for (let attempts = 0; ; attempts++) {
-        try {
-          await withDeliveryLock(dir, () => rm(dir, { recursive: true, force: true }));
-          break;
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempts === 39) throw error;
-          await delay(25);
-        }
-      }
+      await withDeliveryLock(dir, () => rm(dir, { recursive: true, force: true }));
     } catch {
       warn(`Could not remove local Slack delivery records for ${pr.url}.`);
     }
