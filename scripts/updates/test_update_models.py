@@ -172,6 +172,22 @@ class ModelSelectionTests(unittest.TestCase):
             self.run_update(check=True, base_ref="HEAD")
         self.assertEqual((self.root / path).read_text(), unsupported)
 
+    def test_check_base_ref_without_catalog_requires_evidence_for_changed_models(self):
+        self.commit_fixture_base()
+        self.data.update(sources=[], errors=["omp: static source unavailable"])
+        path = "home/.omp/agent/config.yml"
+
+        _, report = self.run_update(check=True, base_ref="HEAD")
+        self.assertIn("omp: static source unavailable", "\n".join(report))
+        with self.assertRaisesRegex(ValueError, "no sources"):
+            self.run_update()
+
+        changed_model = self.before[path].replace("openai-codex/gpt-6.9-terra", "openai-codex/gpt-6.10-terra")
+        self.write(path, changed_model)
+        with self.assertRaisesRegex(ValueError, "no sources"):
+            self.run_update(check=True, base_ref="HEAD")
+        self.assertEqual((self.root / path).read_text(), changed_model)
+
     def _with_codex_discovery(self):
         omp = next(row for row in self.data["sources"] if row["client"] == "omp")
         omp.update(

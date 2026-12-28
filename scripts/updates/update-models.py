@@ -225,8 +225,8 @@ def validate_evidence(evidence, now=None):
         raise ValueError("model support evidence contains errors: " + "; ".join(global_errors))
 
     sources = evidence.get("sources")
-    if not isinstance(sources, list) or not sources:
-        raise ValueError("model support evidence has no sources")
+    if not isinstance(sources, list):
+        raise ValueError("model support evidence sources must be a list")
     normalized = []
     for source in sources:
         if not isinstance(source, dict):
@@ -616,6 +616,9 @@ def update(root, evidence_path, body_file, check=False, base_ref=None, now=None,
     relevant_references = references
     if check and base_ref:
         relevant_references = _changed_references(root, references, base_references)
+    # A base comparison with no changed model references has nothing to validate.
+    if not sources and (not check or not base_ref or relevant_references):
+        raise ValueError("model support evidence has no sources")
     required_clients = {reference.client for reference in references}
     support, support_gaps = _support_sets(sources, source_errors, required_clients)
     discovery, discovery_gaps = _discovery_sets(sources, source_errors, required_clients)
