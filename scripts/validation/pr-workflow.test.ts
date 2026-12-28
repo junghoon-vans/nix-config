@@ -49,6 +49,8 @@ type SetupUI = {
 function session() {
   const remote = { url: prUrl, state: "OPEN", isDraft: false, headRefOid: openHead, body: "", headRefName: "" };
   const messages: string[] = [];
+  const warnings: string[] = [];
+  let recovery: ((event: unknown, ctx: typeof main & { ui: { notify(message: string): void } }) => Promise<void>) | undefined;
   const mcpTools: { name?: string; mcpServerName: string; mcpToolName: string }[] = [];
   const schema = { optional: () => ({ describe: () => ({}) }) };
   let execute: ((id: string, params: Record<string, string>, signal: undefined, update: undefined, ctx: typeof main) => Promise<ToolResult>) | undefined;
@@ -59,7 +61,8 @@ function session() {
     zod: { object: () => ({}), enum: () => schema, string: () => schema },
     registerTool: (tool: { execute: typeof execute }) => { execute = tool.execute; },
     registerCommand: (_name: string, command: { handler: typeof setup }) => { setup = command.handler; },
-    on(name: string, handler: typeof hook | typeof onMessage) {
+    on(name: string, handler: typeof hook | typeof onMessage | typeof recovery) {
+      if (name === "session_start") recovery = handler as typeof recovery;
       if (name === "tool_result") hook = handler as typeof hook;
       if (name === "message_end") onMessage = handler as typeof onMessage;
     },
@@ -73,6 +76,10 @@ function session() {
   } as unknown as Parameters<typeof prWorkflow>[0]);
   return {
     remote, messages, mcpTools,
+    warnings,
+    async restart() {
+      await recovery?.({}, { ...main, ui: { notify(message) { warnings.push(message); } } });
+    },
     async report(content: string, customType = "pr-monitor", ctx = main) {
       if (!onMessage) throw new Error("Missing message listener");
       await onMessage({ message: { role: "custom", customType, content } }, ctx);
@@ -291,7 +298,11 @@ test("successful monitor replies request Slack re-review even at the original he
   expect(omp.messages[0]).toContain(`Slack re-review is queued for ${prUrl} at ${openHead}`);
   await omp.event({ ...reply, input: { action: "reply", body: "Not addressed" },
     content: [{ type: "text", text: `Replied on thread PRRT_2: ${prUrl}#discussion_r456` }] });
-  expect(omp.messages[1]).toContain("Do not wait for CI or require a new commit");
+  expect(omp.messages).toHaveLength(1);
+  expect(omp.messages[0]).toContain("Do not wait for CI or require a new commit");
+  const restarted = session();
+  await restarted.restart();
+  expect(restarted.messages).toHaveLength(1);
   const marker = join(scratch, "omp-pr-workflow", "example", "repo", "7", `${openHead}.rereview.json`);
   expect(JSON.parse(await readFile(marker, "utf8")).status).toBe("pending");
   await omp.raw("report_rereview_failure", { headSha: openHead, reason: "Thread composer unavailable" });
@@ -306,16 +317,22 @@ test("successful monitor replies request Slack re-review even at the original he
     content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-123` }],
   };
   await next.event(shell);
-  expect(next.messages).toHaveLength(1);
+  expect(next.messages).toHaveLength(0);
   const recovered = await next.raw("request_rereview", { headSha: openHead });
   expect(recovered.details?.ticket).toBe(claim.details?.ticket);
   await next.raw("begin_delivery", { ticket: recovered.details!.ticket });
   await next.event({ ...shell, content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-124` }] });
-  expect(next.messages).toHaveLength(1);
+  expect(next.messages).toHaveLength(0);
   next.remote.headRefOid = "c".repeat(40);
   await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" },
     content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-125` }] });
-  expect(next.messages).toHaveLength(2);
+  expect(next.messages).toHaveLength(1);
+  const started = await next.raw("request_rereview", { headSha: next.remote.headRefOid });
+  await next.raw("begin_delivery", { ticket: started.details!.ticket });
+  const afterStart = session();
+  await afterStart.restart();
+  expect(afterStart.messages).toEqual([]);
+  expect(afterStart.warnings[0]).toContain("may already have started");
   await next.run("record_delivery", { ticket: recovered.details!.ticket, channel, ts: "1735000000.100002" });
   await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 });

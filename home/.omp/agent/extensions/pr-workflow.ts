@@ -1,6 +1,6 @@
-import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import { link, mkdir, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -141,8 +141,12 @@ function mcpRegistryNames(text: string): string[] | undefined {
   return names;
 }
 
+function stateRoot(): string {
+  return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "omp-pr-workflow");
+}
+
 function stateDirectory(pr: PullRequest): string {
-  return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "omp-pr-workflow", pr.repo, pr.number);
+  return join(stateRoot(), pr.repo, pr.number);
 }
 
 function templateField(template: Template | undefined): string {
@@ -425,7 +429,13 @@ ${org ? "" : `<label>Routing <select name="mode">
     };
   }
 
-  const lastReply = new Map<string, string>();
+  function scheduleRereview(pr: PullRequest, head: string, replyUrl: string) {
+    pi.sendMessage({
+      customType: messageType,
+      content: `Monitor reply posted: ${replyUrl}. Slack re-review is queued for ${pr.url} at ${head}. Read skill://pr-workflow and complete the delivery in the original thread before ending this turn: record its Slack receipt, or use report_rereview_failure with the observed reason. Do not wait for CI or require a new commit.`,
+      display: true,
+    }, { deliverAs: "followUp", triggerTurn: true });
+  }
   let registry: { session: string; at: number; names: string[] } | undefined;
   let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
   async function withDeliveryLock<T>(dir: string, apply: () => Promise<T>): Promise<T> {
@@ -456,7 +466,6 @@ ${org ? "" : `<label>Routing <select name="mode">
     const pr = pullRequest(report[2]);
     if (!pr || report[1].toLowerCase() !== `${pr.repo}#${pr.number}`) return;
 
-    lastReply.delete(pr.url);
     if (verified?.url === pr.url) verified = undefined;
     try {
       const dir = stateDirectory(pr);
@@ -474,6 +483,38 @@ ${org ? "" : `<label>Routing <select name="mode">
         message.customType !== "pr-monitor" || typeof message.content !== "string") return;
     await cleanupTerminalReport(message.content, warning => ctx.ui.notify(warning, "warning"));
   });
+
+  async function recoverRereviews(ctx: ExtensionContext) {
+    if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
+    const root = stateRoot();
+    try {
+      for (const entry of await readdir(root, { recursive: true })) {
+        const match = /^([\w-]+\/[\w.-]+)\/([1-9]\d*)\/([0-9a-f]{40})\.rereview\.json$/.exec(entry);
+        if (!match) continue;
+        const pr = pullRequest(`https://github.com/${match[1]}/pull/${match[2]}`);
+        if (!pr || !(await routeFor(pr))) continue;
+        const head = match[3];
+        const dir = stateDirectory(pr);
+        await withDeliveryLock(dir, async () => {
+          if (await stat(`${dir}.merged`, { throwIfNoEntry: false }) ||
+              await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return;
+          const queued = await readJson<{ status: string; replyUrl: string }>(join(root, entry));
+          if (queued?.status !== "pending") return;
+          const pending = await activeClaim(dir, head, join(dir, `${head}.claim.json`));
+          if (pending.claim && (!pending.claim.prepared || pending.marker)) {
+            ctx.ui.notify(`Slack re-review for ${pr.url} at ${head} may already have started. Reconcile it without resending.`, "warning");
+            return;
+          }
+          scheduleRereview(pr, head, queued.replyUrl);
+        });
+      }
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
+      ctx.ui.notify("Could not recover pending Slack re-reviews.", "warning");
+    }
+  }
+  pi.on("session_start", (_event, ctx) => recoverRereviews(ctx));
+  pi.on("session_switch", (_event, ctx) => recoverRereviews(ctx));
 
   pi.on("tool_result", async (event, ctx) => {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
@@ -498,6 +539,7 @@ ${org ? "" : `<label>Routing <select name="mode">
       return;
     }
     if (event.isError || event.input.draft === true) return;
+    let intakeReply: string | undefined;
     try {
       const text = event.content[0];
       const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command.trim() : "";
@@ -512,10 +554,11 @@ ${org ? "" : `<label>Routing <select name="mode">
         const dir = stateDirectory(target);
         const opening = await readJson<Receipt>(join(dir, "opened.receipt.json"));
         if (!opening || opening.channel !== route.channel || opening.workspace !== route.workspace) return;
+        intakeReply = receipt[1];
         const view = await pi.exec("gh", ["pr", "view", target.url, "--json", "url,state,isDraft,headRefOid"], {
           cwd: ctx.cwd, timeout: 5000,
         });
-        if (view.code !== 0) return;
+        if (view.code !== 0) throw new Error("Could not verify GitHub PR head.");
         const { url, state, isDraft, headRefOid: head } = JSON.parse(view.stdout);
         if (typeof url !== "string" || pullRequest(url)?.url !== target.url || state !== "OPEN" || isDraft !== false ||
             typeof head !== "string" || !headPattern.test(head) ||
@@ -525,25 +568,21 @@ ${org ? "" : `<label>Routing <select name="mode">
             pending.claim.channel !== opening.channel || pending.claim.workspace !== opening.workspace ||
             pending.claim.threadTs !== opening.ts || pending.claim.head !== head)) return;
         const replyUrl = receipt[1];
-        if (lastReply.get(target.url) === replyUrl) return;
         const queued = await withDeliveryLock(dir, async () => {
-          if (lastReply.get(target.url) === replyUrl || (await stat(`${dir}.merged`, { throwIfNoEntry: false })) ||
+          if ((await stat(`${dir}.merged`, { throwIfNoEntry: false })) ||
               await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return false;
           await mkdir(dir, { recursive: true, mode: 0o700 });
-          await writeFile(join(dir, `${head}.rereview.json`), JSON.stringify({ status: "pending", replyUrl }), {
-            flag: "wx", mode: 0o600,
-          }).catch(error => {
-            if (error.code !== "EEXIST") throw error;
-          });
-          lastReply.set(target.url, replyUrl);
-          return true;
+          try {
+            await writeFile(join(dir, `${head}.rereview.json`), JSON.stringify({ status: "pending", replyUrl }), {
+              flag: "wx", mode: 0o600,
+            });
+            return true;
+          } catch (error) {
+            if (error instanceof Error && "code" in error && error.code === "EEXIST") return false;
+            throw error;
+          }
         });
-        if (!queued) return;
-        pi.sendMessage({
-          customType: messageType,
-          content: `Monitor reply posted: ${replyUrl}. Slack re-review is queued for ${target.url} at ${head}. Read skill://pr-workflow and complete the delivery in the original thread before ending this turn: record its Slack receipt, or use report_rereview_failure with the observed reason. Do not wait for CI or require a new commit.`,
-          display: true,
-        }, { deliverAs: "followUp", triggerTurn: true });
+        if (queued) scheduleRereview(target, head, replyUrl);
         return;
       }
       if (event.toolName === "bash" && typeof event.input.command === "string") {
@@ -605,6 +644,7 @@ ${org ? "" : `<label>Routing <select name="mode">
         display: true,
       }, { deliverAs: "aside" });
     } catch {
+      if (intakeReply) ctx.ui.notify(`GitHub reply succeeded, but Slack re-review could not be queued (PR lookup or local state failed): ${intakeReply}`, "warning");
       // Invalid or unreadable local routing configuration must not fail PR creation.
     }
   });
