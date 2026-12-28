@@ -90,6 +90,80 @@ local function warn(cx, request, message)
 	cx:toast("warning", message .. "; " .. request.scope .. " kept open.")
 end
 
+local function run_cleanup(mode, data, callback)
+	local ok, err = pcall(function()
+		tern.process.run({ "/run/current-system/sw/bin/python3", "-I", tern.plugin.dir .. "/worktree-cleanup.py", mode }, {
+			stdin = tern.json.encode(data),
+			timeout_ms = if mode == "discover" then 3000 else 60000,
+		}, function(result, cx)
+			if result.status == 0 then
+				local decoded, value = pcall(tern.json.decode, result.stdout)
+				if decoded then
+					callback(value, cx)
+					return
+				end
+			end
+			tern.log.warn("Worktree cleanup " .. mode .. " failed: " .. (result.stderr or ""))
+			callback(nil, cx)
+		end)
+	end)
+	if not ok then
+		tern.log.warn(tostring(err))
+	end
+	return ok
+end
+
+local function cleanup_after_close(request, tries)
+	tern.timer(interval, function(cx)
+		if not cx then return end
+		local host
+		for _, item in ipairs(cx.hosts:list()) do
+			if item.kind == "local" and item.id == request.host then
+				host = item
+				break
+			end
+		end
+		if not host then return end
+		-- A cancelled close or a session switch must not trigger a removal.
+		for _, id in ipairs(host.panes) do
+			if request.panes[id] then
+				if tries > 1 then cleanup_after_close(request, tries - 1) end
+				return
+			end
+		end
+		local paths = {}
+		local agents = {}
+		for _, agent in ipairs(cx.agents:list()) do
+			agents[agent.pane] = agent
+		end
+		for _, id in ipairs(host.panes) do
+			local pane = cx.session:pane(id)
+			local agent = agents[id]
+			if pane and pane.cwd then table.insert(paths, pane.cwd) end
+			if agent and agent.cwd then table.insert(paths, agent.cwd) end
+		end
+		run_cleanup("remove", { candidates = request.cleanup, open_paths = paths }, function(result, nextCx)
+			if not nextCx then return end
+			if not result or #result.failed > 0 then
+				nextCx:toast("warning", "Could not remove some linked worktrees")
+			end
+			if result and #result.removed > 0 then
+				nextCx:toast("success", "Removed linked worktrees", table.concat(result.removed, ", "))
+			end
+		end)
+	end)
+end
+
+local function same_roots(before, after)
+	for id, cwd in pairs(before) do
+		if after[id] ~= cwd then return false end
+	end
+	for id in pairs(after) do
+		if not before[id] then return false end
+	end
+	return true
+end
+
 local function wait_for_exit(cx, request)
 	local session = current_session(cx)
 	if not session or session.id ~= request.session or session.locked or (request.tab and focused_tab(cx) ~= request.tab) then
@@ -109,6 +183,10 @@ local function wait_for_exit(cx, request)
 				return
 			end
 			waiting = waiting or not exited
+		else
+			-- Preserve native close behavior, but don't remove a child when
+			-- the parent's exit status was not observed.
+			request.cleanup = nil
 		end
 	end
 
@@ -137,11 +215,14 @@ local function wait_for_exit(cx, request)
 		end
 	end
 	cx:command(request.command)
+	if request.cleanup then cleanup_after_close(request, 8) end
 end
 
 local function close(cx, session, request)
 	local panes, agents = scoped_panes(cx, session, request.tab)
 	request.panes = panes
+	request.exits = {}
+	local roots = {}
 	for id, pane in pairs(panes) do
 		local agent = agents[id]
 		local is_omp, surface = live_omp(cx, pane, agent)
@@ -157,10 +238,41 @@ local function close(cx, session, request)
 				return true
 			end
 			request.exits[id] = { ev = "send", sf = surface.surface.id, id = editor, text = "/exit" }
+			if agent.cwd and string.sub(agent.cwd, 1, 1) == "/" then roots[id] = agent.cwd end
 		end
 	end
 	if not next(request.exits) then
 		return false
+	end
+
+	-- Record linked children before /exit can remove their parent's checkout.
+	-- Tab closes and remote sessions retain the original behavior.
+	if request.roots then
+		if not same_roots(request.roots, roots) then request.cleanup = nil end
+	elseif not request.tab and next(roots) and cx.hosts:current().kind == "local" then
+		request.roots = roots
+		request.host = cx.hosts:current().id
+		local paths = {}
+		for _, path in pairs(roots) do table.insert(paths, path) end
+		pending[request.session] = true
+		if run_cleanup("discover", paths, function(result, nextCx)
+			pending[request.session] = nil
+			if not nextCx then return end
+			local active = current_session(nextCx)
+			if not active or active.id ~= request.session or active.locked then return end
+			if type(result) == "table" and #result > 0 then request.cleanup = result end
+			local ok, handled = pcall(close, nextCx, active, request)
+			if not ok then
+				pending[request.session] = nil
+				warn(nextCx, request, "Could not request a graceful OMP exit")
+				tern.log.warn(tostring(handled))
+			elseif not handled then
+				nextCx:command(request.command)
+			end
+		end) then
+			return true
+		end
+		pending[request.session] = nil
 	end
 
 	-- Preflight the entire scope before sending to any live composer.
