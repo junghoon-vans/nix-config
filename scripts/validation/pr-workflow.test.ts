@@ -78,9 +78,15 @@ function session() {
       if (!setup) throw new Error("PR workflow setup command is disabled");
       await setup(repo, { ...main, ui });
     },
-    async run(action: string, params: Record<string, string> = {}, ctx = main) {
+    async raw(action: string, params: Record<string, string> = {}, ctx = main) {
       if (!execute) throw new Error("PR workflow tool is disabled");
       return await execute("test", { action, prUrl, ...params }, undefined, undefined, ctx);
+    },
+    async run(action: string, params: Record<string, string> = {}, ctx = main) {
+      if (action === "record_delivery" || action === "release_unsent") {
+        await this.raw("begin_delivery", { ticket: params.ticket }, ctx);
+      }
+      return await this.raw(action, params, ctx);
     },
     async event(overrides: Partial<HookInput> = {}, ctx = main) {
       if (!hook) throw new Error("PR workflow hook is disabled");
@@ -204,10 +210,16 @@ test("dispatches only for configured repositories and successful native creation
 test("shares once across sessions and requests re-review only on the recorded thread for a new verified head", async () => {
   const first = session();
   const second = session();
-  const results = await Promise.all([first.run("share"), second.run("share")]);
-  expect(results.filter(item => item.details)).toHaveLength(1);
-  expect(results.find(item => item.details)?.details?.message).toBe(`PR for review: ${prUrl}`);
-  const ticket = results.find(item => item.details)!.details!.ticket;
+  const prepared = (await first.run("share")).details!;
+  expect(prepared.message).toBe(`PR for review: ${prUrl}`);
+  const { ticket } = prepared;
+  expect((await second.run("share")).details?.ticket).toBe(ticket);
+  expect((await second.raw("record_delivery", { ticket, channel, ts })).content[0].text).toContain("has not started");
+  const starts = await Promise.all([first.raw("begin_delivery", { ticket }), second.raw("begin_delivery", { ticket })]);
+  expect(starts.map(r => r.content[0].text).sort()).toEqual([
+    "Delivery already started; do not send again.",
+    "Delivery started; send once now.",
+  ]);
   expect((await first.run("record_delivery", { ticket, channel: "C999", ts })).content[0].text).toContain("does not match");
   expect((await second.run("share")).details).toBeUndefined();
   await first.run("record_delivery", { ticket, channel, ts });
@@ -379,6 +391,22 @@ test("organization setup requires a verified organization and explicit confirmat
     notify() {},
   }, "org example");
   expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/override": { channel: "C999" } });
+});
+
+test("requires confirmation to clear the workspace of an owner or organization default", async () => {
+  const path = process.env[configKey]!;
+  for (const [scope, key] of [["org example", "example/*"], ["owner example-person", "example-person/*"]]) {
+    const route = { channel, workspace: "https://example.slack.com" };
+    await writeFile(path, JSON.stringify({ [key]: route }));
+    let confirmations = 0;
+    await session().setup({
+      async formDialog() { return { data: { channel, workspace: "" } }; },
+      async confirm() { confirmations++; return false; },
+      notify() {},
+    }, scope);
+    expect(confirmations).toBe(1);
+    expect(JSON.parse(await readFile(path, "utf8"))[key]).toEqual(route);
+  }
 });
 
 test("inherits an organization Markdown share and channel while overriding only the repository re-review template", async () => {

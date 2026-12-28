@@ -15,7 +15,7 @@ const defaultTemplates = {
 };
 
 type PullRequest = { repo: string; number: string; url: string };
-type Claim = { ticket: string; channel: string; head: string; threadTs?: string; workspace?: string; transport: "mcp" | "ego" };
+type Claim = { ticket: string; channel: string; head: string; threadTs?: string; workspace?: string; transport: "mcp" | "ego"; prepared?: true };
 type Delivery = Claim & { prUrl: string; message: string; browserUrl?: string; mcpServer?: string };
 type Receipt = { channel: string; ts: string; head: string; workspace?: string; permalink?: string };
 type Template = string | { file: string };
@@ -338,7 +338,7 @@ ${org ? "" : `<label>Routing <select name="mode">
               error = "Check the Markdown file under templates/, the template variables, and the 3,000 character limit.";
               continue;
             }
-            if (org && (previous?.channel !== channel || (workspace && previous?.workspace !== workspace) ||
+            if (org && (previous?.channel !== channel || previous?.workspace !== workspace ||
                 (egoFallback && previous?.egoFallback !== true))) {
               const verified = await pi.exec("gh", ["api", `${ownerScope ? "users" : "orgs"}/${org}`, "--hostname", "github.com", "--jq", ".login"], {
                 cwd: ctx.cwd, timeout: 5000,
@@ -498,7 +498,7 @@ ${org ? "" : `<label>Routing <select name="mode">
     description: "Use skill://pr-workflow to share a PR or request re-review in its existing Slack thread. Claims return the configured destination and rendered message without sending; complete them with a receipt or release them only if nothing was sent.",
     approval: "write",
     parameters: z.object({
-      action: z.enum(["share", "request_rereview", "record_delivery", "release_unsent"]),
+      action: z.enum(["share", "request_rereview", "begin_delivery", "record_delivery", "release_unsent"]),
       prUrl: z.string().optional().describe("Canonical GitHub PR URL for share or request_rereview"),
       headSha: z.string().optional().describe("Full pushed head SHA for request_rereview"),
       description: z.string().optional().describe("One or two plain-text lines summarizing the change, required for {{description}}"),
@@ -506,7 +506,7 @@ ${org ? "" : `<label>Routing <select name="mode">
       transport: z.enum(["mcp", "ego"]).optional().describe("Select ego only after o2ctl mcp list confirms no Slack MCP is configured"),
       workspace: z.string().optional().describe("Verified Slack workspace origin for a workspace-bound MCP receipt"),
       permalink: z.string().optional().describe("Slack message link observed after a browser send"),
-      ticket: z.string().optional().describe("Delivery ticket for record_delivery or release_unsent"),
+      ticket: z.string().optional().describe("Delivery ticket for begin_delivery, record_delivery, or release_unsent"),
       channel: z.string().optional().describe("Channel returned by Slack for record_delivery"),
       ts: z.string().optional().describe("Message timestamp returned by Slack for record_delivery"),
     }),
@@ -576,7 +576,7 @@ ${org ? "" : `<label>Routing <select name="mode">
           const message = renderMessage(body, pr, head, route.mentions, params.description, jira);
           if (!message) return result("Invalid Slack template: check the Markdown file under templates/, supported placeholders, and the 3,000 character limit. Do not send.");
           const ticket = `${pr.repo}/${pr.number}/${slot}/${randomUUID()}`;
-          const claim = { ticket, channel, head, threadTs, workspace, transport };
+          let claim: Claim = { ticket, channel, head, threadTs, workspace, transport, prepared: true };
           await mkdir(dir, { recursive: true, mode: 0o700 });
           const transportPath = join(dir, `${slot}.transport.json`);
           try {
@@ -587,12 +587,20 @@ ${org ? "" : `<label>Routing <select name="mode">
               return result("This delivery already selected a different transport; do not resend through another transport.");
             }
           }
+          const claimPath = join(dir, `${slot}.claim.json`);
           try {
-            await writeFile(join(dir, `${slot}.claim.json`), JSON.stringify(claim), { flag: "wx", mode: 0o600 });
+            await writeFile(claimPath, JSON.stringify(claim), { flag: "wx", mode: 0o600 });
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
             const receipt = await readJson<Receipt>(join(dir, `${slot}.receipt.json`));
-            return result(receipt ? "Already sent; do not send again." : "Delivery already reserved; do not resend until reconciled.");
+            if (receipt) return result("Already sent; do not send again.");
+            const pending = await readJson<Claim>(claimPath);
+            if (!pending?.prepared || pending.channel !== channel || pending.head !== head ||
+                pending.threadTs !== threadTs || pending.workspace !== workspace || pending.transport !== transport ||
+                await stat(join(dir, `${slot}.${pending.ticket.split("/").at(-1)}.started`), { throwIfNoEntry: false })) {
+              return result("Delivery already reserved; do not resend until reconciled.");
+            }
+            claim = pending;
           }
           const browserUrl = transport === "ego" ? `${workspace}/archives/${channel}${threadTs ? `/p${threadTs.replace(".", "")}` : ""}` : undefined;
           const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer };
@@ -611,6 +619,21 @@ ${org ? "" : `<label>Routing <select name="mode">
           const claim = await readJson<Claim>(claimPath);
           if (claim?.ticket !== params.ticket) return result("Delivery ticket is not active.");
           if (await readJson<Receipt>(receiptPath)) return result("Delivery already recorded; do not send again.");
+          if (claim.prepared) {
+            const started = join(dir, `${match[3]}.${params.ticket.split("/").at(-1)}.started`);
+            if (params.action === "begin_delivery") {
+              try {
+                await writeFile(started, "", { flag: "wx", mode: 0o600 });
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+                return result("Delivery already started; do not send again.");
+              }
+              return result("Delivery started; send once now.");
+            }
+            if (!(await stat(started, { throwIfNoEntry: false }))) return result("Delivery has not started.");
+          } else if (params.action === "begin_delivery") {
+            return result("Legacy reservation may already have sent; do not retry.");
+          }
           if (params.action === "release_unsent") {
             await unlink(claimPath);
             return result("Unsent delivery reservation released.");
