@@ -267,7 +267,7 @@ test("a recent matching GitHub MCP read verifies one delivery without starting a
   expect((await omp.run("share")).details).toBeUndefined();
 });
 
-test("successful monitor replies prompt assessment regardless of wording until re-review is claimed", async () => {
+test("successful monitor replies request Slack re-review even at the original head", async () => {
   const omp = session();
   const reply = {
     toolName: "pr_monitor", input: { action: "reply", body: "반영했습니다." },
@@ -276,31 +276,34 @@ test("successful monitor replies prompt assessment regardless of wording until r
   await omp.event(reply);
   const opening = (await omp.run("share")).details!;
   await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
-  await omp.event({ ...reply, input: { action: "reply", body: "Addressed in aaaaaaa: no new commits" } });
-  omp.remote.headRefOid = reviewHead;
   await omp.event({ ...reply, isError: true });
   await omp.event({ ...reply, content: [{ type: "text", text: "Cannot reply on example/repo#7: error" }] });
   expect(omp.messages).toEqual([]);
   await Promise.all([omp.event(reply), omp.event(reply)]);
   expect(omp.messages).toHaveLength(1);
   expect(omp.messages[0]).toContain(`${prUrl}#discussion_r123`);
-  expect(omp.messages[0]).toContain(`assess whether the pushed changes at ${reviewHead}`);
+  expect(omp.messages[0]).toContain(`at ${openHead} in the original thread`);
   await omp.event({ ...reply, input: { action: "reply", body: "Not addressed" },
     content: [{ type: "text", text: `Replied on thread PRRT_2: ${prUrl}#discussion_r456` }] });
-  expect(omp.messages[1]).toContain("Otherwise skip");
-  const claim = await omp.run("request_rereview", { headSha: reviewHead });
+  expect(omp.messages[1]).toContain("Do not wait for CI or require a new commit");
+  const claim = await omp.run("request_rereview", { headSha: openHead });
   expect(claim.details?.threadTs).toBe(ts);
   const next = session();
-  next.remote.headRefOid = reviewHead;
   const shell = {
-    toolName: "bash", input: { command: "pr_monitor reply --pr example/repo#7 --body 'Addressed in bbbbbbb: fixed it'" },
+    toolName: "bash", input: { command: "pr_monitor --action reply --pr example/repo#7 --body 'Addressed in bbbbbbb: fixed it'" },
     content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-123` }],
   };
   await next.event(shell);
-  expect(next.messages).toEqual([]);
-  next.remote.headRefOid = "c".repeat(40);
-  await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" } });
   expect(next.messages).toHaveLength(1);
+  const recovered = await next.raw("request_rereview", { headSha: openHead });
+  expect(recovered.details?.ticket).toBe(claim.details?.ticket);
+  await next.raw("begin_delivery", { ticket: recovered.details!.ticket });
+  await next.event({ ...shell, content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-124` }] });
+  expect(next.messages).toHaveLength(1);
+  next.remote.headRefOid = "c".repeat(40);
+  await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" },
+    content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-125` }] });
+  expect(next.messages).toHaveLength(2);
 });
 
 test("dispatches only for configured repositories and successful native creation in a trusted main session", async () => {
@@ -339,7 +342,6 @@ test("shares once across sessions and requests re-review only on the recorded th
   expect((await second.run("share")).details).toBeUndefined();
   await first.run("record_delivery", { ticket, channel, ts });
   expect((await second.run("share")).content[0].text).toContain("Already sent");
-  expect((await first.run("request_rereview", { headSha: openHead })).content[0].text).toContain("No new head");
   first.remote.headRefOid = reviewHead;
   expect((await first.run("request_rereview", { headSha: openHead })).content[0].text).toContain("PR head changed");
   const rereview = await first.run("request_rereview", { headSha: reviewHead });
