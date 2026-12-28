@@ -13,7 +13,8 @@ After activating the [OMP configuration](../../omp.md), start a new trusted OMP 
 
 - **New PR:** Ask OMP to “Open a PR for this branch using GitHub MCP.” Successful creation through GitHub MCP `create_pull_request` or OMP `github pr_create` prompts the agent to share it. You do not need to run the setup command again.
 - **Existing PR:** Ask “Share https://github.com/example/api/pull/42 in Slack.” Use this for PRs opened on the web, with `gh pr create`, or before setup. Draft, closed, and merged PRs are ineligible.
-- **Re-review:** Ask “Push the fixes, reply on GitHub, then request re-review in the original Slack thread.” A review or push alone does not send a message. A new verified head and a recorded parent in the same workspace and channel are required.
+- **Automatic re-review:** After a monitor fix, a successful `pr_monitor reply` beginning with `Addressed in <commit>:` prompts the agent to request re-review once it finishes the batch. The commit must match the new GitHub head (at least seven hex characters). The extension checks it with `gh pr view` and requires the original Slack thread in the same workspace and channel. A review, push, or `Not addressed` reply alone does not trigger it.
+- **Manual re-review:** If the reply used different wording or `gh` could not verify the head, ask “Request re-review in the original Slack thread.” A previously claimed head is not posted a second time.
 
 ## Set defaults and exceptions
 

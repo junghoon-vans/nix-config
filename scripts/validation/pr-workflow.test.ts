@@ -37,7 +37,7 @@ type ToolResult = { content: { text: string }[]; details?: {
   ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string;
 } };
 type HookInput = {
-  toolName: string; input: { op?: string; draft?: boolean; command?: string; owner?: string; repo?: string }; isError: boolean;
+  toolName: string; input: { op?: string; draft?: boolean; command?: string; owner?: string; repo?: string; action?: string; body?: string }; isError: boolean;
   content: { type: string; text: string }[]; details?: { exitCode?: number; structuredContent?: unknown };
 };
 type SetupUI = {
@@ -141,6 +141,39 @@ test("a recent matching GitHub MCP read verifies one delivery without starting a
   expect(share.details?.channel).toBe(channel);
   await omp.run("release_unsent", { ticket: share.details!.ticket });
   expect((await omp.run("share")).details).toBeUndefined();
+});
+
+test("confirmed monitor fixes prompt one re-review per new head, not on failed, stale or unrelated replies", async () => {
+  const omp = session();
+  const reply = {
+    toolName: "pr_monitor", input: { action: "reply", body: "Addressed in bbbbbbb: fixed it" },
+    content: [{ type: "text", text: `Replied on thread PRRT_1: ${prUrl}#discussion_r123` }],
+  };
+  await omp.event(reply);
+  const opening = (await omp.run("share")).details!;
+  await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  await omp.event({ ...reply, input: { action: "reply", body: "Addressed in aaaaaaa: no new commits" } });
+  omp.remote.headRefOid = reviewHead;
+  await omp.event({ ...reply, input: { action: "reply", body: "Not addressed in bbbbbbb" } });
+  await omp.event({ ...reply, input: { action: "reply", body: "Addressed in ccccccc: stale" } });
+  await omp.event({ ...reply, content: [{ type: "text", text: "Cannot reply on example/repo#7: error" }] });
+  expect(omp.messages).toEqual([]);
+  await Promise.all([omp.event(reply), omp.event(reply)]);
+  expect(omp.messages).toHaveLength(1);
+  expect(omp.messages[0]).toContain(`${prUrl} at ${reviewHead}`);
+  const claim = await omp.run("request_rereview", { headSha: reviewHead });
+  expect(claim.details?.threadTs).toBe(ts);
+  const next = session();
+  next.remote.headRefOid = reviewHead;
+  const shell = {
+    toolName: "bash", input: { command: "pr_monitor reply --pr example/repo#7 --body 'Addressed in bbbbbbb: fixed it'" },
+    content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-123` }],
+  };
+  await next.event(shell);
+  expect(next.messages).toEqual([]);
+  next.remote.headRefOid = "c".repeat(40);
+  await next.event({ ...shell, input: { command: shell.input.command.replace("bbbbbbb", "ccccccc") } });
+  expect(next.messages).toHaveLength(1);
 });
 
 test("dispatches only for configured repositories and successful native creation in a trusted main session", async () => {

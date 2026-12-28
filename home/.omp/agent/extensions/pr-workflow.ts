@@ -398,6 +398,7 @@ ${org ? "" : `<label>Routing <select name="mode">
     };
   }
 
+  const notifiedHeads = new Map<string, string>();
   let registry: { session: string; at: number; names: string[] } | undefined;
   let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
   pi.on("tool_result", async (event, ctx) => {
@@ -414,6 +415,38 @@ ${org ? "" : `<label>Routing <select name="mode">
     if (event.isError || event.input.draft === true) return;
     try {
       const text = event.content[0];
+      const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command.trim() : "";
+      if ((event.toolName === "pr_monitor" && event.input.action === "reply") || /^pr_monitor\s+reply\s/.test(command)) {
+        if (text?.type !== "text" || (command && (event.details?.exitCode || event.details?.outputIncomplete))) return;
+        // Monitor errors are also text results. Require its success receipt and the pushed commit.
+        const receipt = /^(?:Replied on thread [\w-]+|Posted a PR comment on [^\s:]+): (https:\/\/github\.com\/[\w-]+\/[\w.-]+\/pull\/\d+)#(?:discussion_r|issuecomment-)\d+\s*$/.exec(text.text);
+        const target = receipt && pullRequest(receipt[1]);
+        const body = command ? /(?:^|\s)--body(?:=|\s+)['"]?([^'"\n]+)/.exec(command)?.[1] : event.input.body;
+        const commit = typeof body === "string" && /^Addressed in `?([0-9a-f]{7,40})\b/i.exec(body.trim());
+        if (!target || !commit) return;
+        const route = await routeFor(target);
+        if (!route) return;
+        const dir = stateDirectory(target);
+        const opening = await readJson<Receipt>(join(dir, "opened.receipt.json"));
+        if (!opening || opening.channel !== route.channel || opening.workspace !== route.workspace) return;
+        const view = await pi.exec("gh", ["pr", "view", target.url, "--json", "url,state,isDraft,headRefOid"], {
+          cwd: ctx.cwd, timeout: 5000,
+        });
+        if (view.code !== 0) return;
+        const { url, state, isDraft, headRefOid: head } = JSON.parse(view.stdout);
+        if (typeof url !== "string" || pullRequest(url)?.url !== target.url || state !== "OPEN" || isDraft !== false ||
+            typeof head !== "string" || !headPattern.test(head) || !head.startsWith(commit[1].toLowerCase()) ||
+            head === opening.head || notifiedHeads.get(target.url) === head ||
+            await readJson<Claim>(join(dir, `${head}.claim.json`))) return;
+        if (notifiedHeads.get(target.url) === head) return;
+        notifiedHeads.set(target.url, head);
+        pi.sendMessage({
+          customType: messageType,
+          content: `Monitor fix confirmed: ${target.url} at ${head}. After finishing all GitHub replies for this batch, read skill://pr-workflow and request Slack re-review once for this exact head in the existing thread. Do not wait for a separate user request.`,
+          display: true,
+        }, { deliverAs: "aside" });
+        return;
+      }
       if (event.toolName === "bash" && typeof event.input.command === "string") {
         const read = /^mcp-github pull_request_read get ([\w-]+) ([\w.-]+) ([1-9]\d*)$/.exec(event.input.command.trim());
         if (read) {
