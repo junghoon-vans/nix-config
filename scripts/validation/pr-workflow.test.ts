@@ -269,14 +269,20 @@ test("successful monitor replies request Slack re-review even at the original he
   expect(claim.details?.threadTs).toBe(ts);
   const next = session();
   const shell = {
-    toolName: "bash", input: { command: "pr_monitor reply --pr example/repo#7 --body 'Addressed in bbbbbbb: fixed it'" },
+    toolName: "bash", input: { command: "pr_monitor --action reply --pr example/repo#7 --body 'Addressed in bbbbbbb: fixed it'" },
     content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-123` }],
   };
   await next.event(shell);
-  expect(next.messages).toEqual([]);
-  next.remote.headRefOid = "c".repeat(40);
-  await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" } });
   expect(next.messages).toHaveLength(1);
+  const recovered = await next.raw("request_rereview", { headSha: openHead });
+  expect(recovered.details?.ticket).toBe(claim.details?.ticket);
+  await next.raw("begin_delivery", { ticket: recovered.details!.ticket });
+  await next.event({ ...shell, content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-124` }] });
+  expect(next.messages).toHaveLength(1);
+  next.remote.headRefOid = "c".repeat(40);
+  await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" },
+    content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-125` }] });
+  expect(next.messages).toHaveLength(2);
 });
 
 test("dispatches only for configured repositories and successful native creation in a trusted main session", async () => {
