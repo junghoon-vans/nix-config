@@ -27,7 +27,6 @@ in
   environment.systemPackages = [
     (pkgs.callPackage ../packages/apm.nix { })
     (pkgs.callPackage ../packages/agent-desktop.nix { })
-    (pkgs.callPackage ../packages/paseo.nix { })
     (pkgs.callPackage ../packages/tern.nix { })
     (pkgs.callPackage ../packages/openmarket.nix { })
     (pkgs.callPackage ../packages/kiri.nix { })
@@ -135,12 +134,6 @@ in
           ${logiOptionsArchive} ${lib.escapeShellArg logiOptions.version} \
           ${lib.escapeShellArg "${config.homebrew.prefix}/bin/brew"} \
           ${lib.escapeShellArg config.system.primaryUser}
-
-        if sudo --user=${config.system.primaryUser} --set-home \
-          ${config.homebrew.prefix}/bin/brew list --cask paseo >/dev/null 2>&1; then
-          sudo --user=${config.system.primaryUser} --set-home \
-            ${config.homebrew.prefix}/bin/brew uninstall --cask paseo
-        fi
       '';
     };
 
@@ -164,7 +157,6 @@ in
         launchanim = false;
         show-recents = false;
         persistent-apps = [
-          "/Applications/Nix Apps/Paseo.app"
           "/Applications/Zed.app"
           "/Applications/Slack.app"
           "/Applications/KakaoTalk.app"

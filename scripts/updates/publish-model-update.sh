@@ -11,7 +11,6 @@ branch="$1"
 body_file="$2"
 model_paths=(
   home/.omp/agent/config.yml
-  home/.paseo/config.json
   modules/hermes.nix
 )
 

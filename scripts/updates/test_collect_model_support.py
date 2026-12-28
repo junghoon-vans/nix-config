@@ -163,13 +163,11 @@ _CODEX_OAUTH_CONTEXT_FALLBACK: dict[str, int] = {"gpt-6.2-sol": 500_000}
             self.assertTrue(any(e.startswith("NONPRODUCTION:") for e in evidence["errors"]))
             self.assertTrue(any(e.startswith("hermes:") for e in evidence["errors"]))
             sources = {row["client"]: row for row in evidence["sources"]}
-            self.assertEqual(set(sources), {"omp", "hermes", "paseo"})
+            self.assertEqual(set(sources), {"omp", "hermes"})
             self.assertTrue(sources["hermes"]["error"].startswith("hermes:"))
-            omp, paseo = sources["omp"], sources["paseo"]
+            omp = sources["omp"]
             self.assertEqual(omp["models"], ["gpt-6-sol", "gpt-6.1-terra", "gpt-6.2-sol"])
             self.assertEqual(omp["compatibility_models"], ["gpt-6.2-sol"])
-            self.assertEqual(paseo["models"], omp["models"])
-            self.assertEqual(paseo["kind"], "nonproduction-fixture")
             self.assertEqual(omp["provider"], "openai-codex")
             self.assertEqual(omp["role"], "support")
             self.assertTrue(omp["url"].startswith("file:"))

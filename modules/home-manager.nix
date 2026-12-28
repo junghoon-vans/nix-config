@@ -15,29 +15,6 @@ let
     cp ${../apm.lock.yaml} "$out/apm.lock.yaml"
     cp -R ${../skills} "$out/skills"
   '';
-  paseoPlugins = builtins.fromJSON (builtins.readFile ./paseo-plugins.json);
-  paseoPluginConfig = lib.mapAttrs (
-    name: plugin:
-    let
-      source =
-        assert plugin.source == "github";
-        pkgs.fetchzip {
-          url = "https://github.com/${plugin.repository}/archive/${plugin.revision}.tar.gz";
-          inherit (plugin) hash;
-        };
-      package =
-        if name == "paseo-exporter" then
-          pkgs.callPackage ../packages/paseo-exporter.nix { inherit source; }
-        else
-          source;
-    in
-    {
-      source = "directory";
-      path = "${package}" + lib.optionalString (plugin.directory != "") "/${plugin.directory}";
-      inherit (plugin) enabled;
-    }
-  ) paseoPlugins;
-  paseoConfig = builtins.fromJSON (builtins.readFile ../home/.paseo/config.json);
   ohMyZsh = pkgs.runCommand "oh-my-zsh" { } ''
     cp -a ${inputs.oh-my-zsh}/. "$out"
     chmod -R u+w "$out/custom"
@@ -118,25 +95,6 @@ in
     ".zshrc".source = ../home/.zshrc;
     ".gitconfig".source = ../home/.gitconfig;
     ".gitignore_global".source = ../home/.gitignore_global;
-    ".paseo/config.json".text = builtins.toJSON (
-      paseoConfig
-      // {
-        pluginsEnabled = true;
-        plugins = (paseoConfig.plugins or { }) // paseoPluginConfig;
-        daemon = paseoConfig.daemon // {
-          agentProfiles = map (
-            profile:
-            if profile.id == "agent_profile_omp_poteto" then
-              profile
-              // {
-                systemPrompt = "${homeDirectory}/.local/share/nix-config/skills/poteto-mode/SKILL.md";
-              }
-            else
-              profile
-          ) paseoConfig.daemon.agentProfiles;
-        };
-      }
-    );
     ".omp/agent/lsp.yml".source = ../home/.omp/agent/lsp.yml;
     ".omp/agent/RULES.md".source = ../home/.omp/agent/RULES.md;
     ".omp/agent/agents/frontend.md".source = ../home/.omp/agent/agents/frontend.md;
