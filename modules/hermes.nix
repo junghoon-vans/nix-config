@@ -74,6 +74,47 @@ let
   });
   providerPackage = inputs.hermes-omp-acp.lib.mkHermesPlugin { hermes = hermesBase; };
   providerResources = "${providerPackage}/share/hermes-omp-acp";
+  githubAppPackage = hermesBase.python.pkgs.callPackage (
+    {
+      buildPythonPackage,
+      cryptography,
+      pyjwt,
+      pytestCheckHook,
+      pyyaml,
+      setuptools,
+      wheel,
+    }:
+    buildPythonPackage {
+      pname = "hermes-github-app-plugin";
+      version = "0.1.0";
+      pyproject = true;
+      # Match the source revision published in the Hermes Marketplace catalog.
+      src = pkgs.fetchFromGitHub {
+        owner = "himanusia";
+        repo = "hermes-github-app-plugin";
+        rev = "2adfd020f93a5d71a563e94c88738fb8e64335f8";
+        hash = "sha256-a6VY0MG6hi8kASKdOOqncqqx78Bl5sQ++HOiNJqrUn0=";
+      };
+      # Test against the interpreter and build tools already used by Hermes.
+      postPatch = ''
+        substituteInPlace pyproject.toml \
+          --replace-fail 'setuptools>=68,<80' 'setuptools>=68' \
+          --replace-fail '>=3.11,<3.14' '>=3.11'
+      '';
+      build-system = [
+        setuptools
+        wheel
+      ];
+      # The locked Hermes environment already provides both runtime dependencies.
+      # Keep Nixpkgs copies confined to the standalone package checks.
+      nativeCheckInputs = [
+        cryptography
+        pyjwt
+        pytestCheckHook
+        pyyaml
+      ];
+    }
+  ) { };
   runtimeProbe = pkgs.writeTextDir "sitecustomize.py" ''
     import os
     import sys
@@ -179,6 +220,7 @@ let
         "skills"
         "notion"
         "github"
+        "github_app"
         "context7"
         "atlassian"
         "terminal"
@@ -191,6 +233,7 @@ let
         "skills"
         "notion"
         "github"
+        "github_app"
         "context7"
         "atlassian"
         "terminal"
@@ -243,7 +286,9 @@ let
       enabled = [
         "omp-acp-provider"
         "advanced-delegation"
+        "github_app"
       ];
+      # GitHub credentials and write opt-in are local to the profile.
       entries = {
         omp-acp-provider.settings = {
           command = lib.getExe config.workstation.omp.package;
@@ -361,7 +406,10 @@ in
           "messaging"
           "acp"
         ];
-        extraPythonPackages = [ providerPackage ];
+        extraPythonPackages = [
+          providerPackage
+          githubAppPackage
+        ];
       };
       programs.hermes-agent = {
         enable = true;

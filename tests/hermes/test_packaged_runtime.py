@@ -221,6 +221,8 @@ class PackagedHermesIntegration(unittest.TestCase):
         # Complete the profile before ANY Hermes import can snapshot provider or plugin discovery.
         (home / "plugins").mkdir()
         (home / "plugins" / "advanced-delegation").symlink_to(delegation_source, target_is_directory=True)
+        # An App ID is sufficient for tool discovery; no usable credentials or network calls.
+        (home / ".env").write_text("GITHUB_APP_ID=123\n", encoding="utf-8")
         from ruamel.yaml import YAML
 
         cls.config = YAML(typ="safe").load(Path(defaults_path).read_text())
@@ -1226,6 +1228,7 @@ atexit.register(_record_runtime)
         required = {
             "delegate_task", "cronjob_manage", "session_search", "memory",
             "skills_list", "skill_view", "skill_manage", "terminal", "process_manage",
+            "github_identity", "github_review_pr",
         }
         self.assertFalse(
             required - functions.keys(),
