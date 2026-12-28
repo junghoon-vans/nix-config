@@ -233,6 +233,20 @@ test("shares once across sessions and requests re-review only on the recorded th
   expect((await first.run("request_rereview", { headSha: reviewHead })).content[0].text).toContain("Already sent");
 });
 
+test("replaces a lost unstarted share at a new head without reviving a started ticket", async () => {
+  const first = session();
+  const lost = (await first.raw("share")).details!;
+  const retry = session();
+  retry.remote.headRefOid = reviewHead;
+  const replacement = (await retry.raw("share")).details!;
+  expect(replacement.head).toBe(reviewHead);
+  expect(replacement.ticket).not.toBe(lost.ticket);
+  expect((await first.raw("begin_delivery", { ticket: lost.ticket })).content[0].text).toContain("not active");
+  expect((await retry.raw("begin_delivery", { ticket: replacement.ticket })).content[0].text).toContain("send once now");
+  retry.remote.headRefOid = openHead;
+  expect((await retry.raw("share")).details).toBeUndefined();
+});
+
 test("does not claim drafts or post to a replacement channel; definite non-delivery can be retried", async () => {
   const omp = session();
   omp.remote.isDraft = true;

@@ -595,12 +595,30 @@ ${org ? "" : `<label>Routing <select name="mode">
             const receipt = await readJson<Receipt>(join(dir, `${slot}.receipt.json`));
             if (receipt) return result("Already sent; do not send again.");
             const pending = await readJson<Claim>(claimPath);
-            if (!pending?.prepared || pending.channel !== channel || pending.head !== head ||
-                pending.threadTs !== threadTs || pending.workspace !== workspace || pending.transport !== transport ||
-                await stat(join(dir, `${slot}.${pending.ticket.split("/").at(-1)}.started`), { throwIfNoEntry: false })) {
-              return result("Delivery already reserved; do not resend until reconciled.");
+            const blocked = "Delivery already reserved; do not resend until reconciled.";
+            if (!pending?.prepared || pending.channel !== channel ||
+                pending.threadTs !== threadTs || pending.workspace !== workspace || pending.transport !== transport) {
+              return result(blocked);
             }
-            claim = pending;
+            const decision = join(dir, `${slot}.${pending.ticket.split("/").at(-1)}.started`);
+            if (pending.head === head) {
+              if (await stat(decision, { throwIfNoEntry: false })) return result(blocked);
+              claim = pending;
+            } else {
+              // The old ticket can either start or be superseded, never both.
+              const replacement = `${claimPath}.${randomUUID()}.tmp`;
+              await writeFile(replacement, JSON.stringify(claim), { flag: "wx", mode: 0o600 });
+              try {
+                // A directory occupies the same exclusive path as a start file,
+                // without a window where it can look like an empty start file.
+                await mkdir(decision, { mode: 0o700 });
+                await rename(replacement, claimPath);
+              } catch (error) {
+                await unlink(replacement);
+                if ((error as NodeJS.ErrnoException).code === "EEXIST") return result(blocked);
+                throw error;
+              }
+            }
           }
           const browserUrl = transport === "ego" ? `${workspace}/archives/${channel}${threadTs ? `/p${threadTs.replace(".", "")}` : ""}` : undefined;
           const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer };
@@ -630,7 +648,9 @@ ${org ? "" : `<label>Routing <select name="mode">
               }
               return result("Delivery started; send once now.");
             }
-            if (!(await stat(started, { throwIfNoEntry: false }))) return result("Delivery has not started.");
+            if (!(await stat(started, { throwIfNoEntry: false }))?.isFile()) {
+              return result("Delivery has not started or the ticket was superseded.");
+            }
           } else if (params.action === "begin_delivery") {
             return result("Legacy reservation may already have sent; do not retry.");
           }
