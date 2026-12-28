@@ -11,6 +11,7 @@ const headPattern = /^[0-9a-f]{40}$/;
 const channelPattern = /^[CG][A-Z0-9]+$/;
 const timePattern = /^\d+\.\d{6}$/;
 const messageType = "nix-config.pr-workflow";
+const guidanceType = `${messageType}.creation-guidance`;
 const defaultTemplates = {
   share: "PR for review: {{pr_url}}",
   request_rereview: "Please take another look: {{pr_url}}",
@@ -233,6 +234,16 @@ export default function prWorkflow(pi: ExtensionAPI): void {
   const configFile = process.env.OMP_PR_WORKFLOW_CONFIG ||
     join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "omp-pr-workflow", "routes.json");
   if (!isAbsolute(configFile)) return;
+
+  pi.on("before_agent_start", (event, ctx) => {
+    if (event.reason !== "prompt" || ctx.agent.kind !== "main" || !ctx.isProjectTrusted() ||
+        ctx.sessionManager.getBranch().some(entry => entry.type === "custom_message" && entry.customType === guidanceType)) return;
+    return { message: {
+      customType: guidanceType,
+      content: "When opening a GitHub PR, create it in a dedicated OMP tool call so opted-in Slack sharing can observe the creation receipt. Use GitHub MCP create_pull_request, OMP github pr_create, or a standalone gh pr create in Bash. Push first and start pr_monitor afterward in separate calls; do not capture gh pr create in a substitution, pipeline, or command chain.",
+      display: false,
+    } };
+  });
 
   pi.registerCommand("pr-workflow", {
     description: "Configure Slack review notifications for a repository, organization, or personal GitHub owner",
@@ -559,12 +570,19 @@ ${org ? "" : `<label>Routing <select name="mode">
         if (event.details?.exitCode || event.details?.outputIncomplete || text?.type !== "text") return;
         const command = event.input.command.trim();
         if (/^gh[ \t]+pr[ \t]+create(?:[ \t]|$)/.test(command)) {
-          // Only accept direct calls with a canonical PR URL, not scripts or pipelines.
-          // Ignore shell operators inside literal arguments, but reject expansions and dynamic commands.
-          // Consume comments before quote masking can swallow their terminating newline.
-          const argumentsText = command.replace(/(?<=[ \t\n])#[^\r\n]*|'[^']*'|"(?:\\[\s\S]|[^"\\`$])*"/g, "arg");
-          if (/[;&|<>()`$'"\r\n\\]/.test(argumentsText)) return;
-          pr = pullRequest(text.text.trim());
+          // Mask comments and literal arguments before checking active shell syntax.
+          const inertShellText = /(?<=[ \t\n])#[^\r\n]*|'[^']*'|"(?:\\[\s\S]|[^"\\`$])*"/g;
+          // A quoted heredoc at the end of a single command is literal stdin.
+          // Its first terminator must be the last line; anything after it could be another command.
+          const heredoc = /^([^\r\n]*?)[ \t]+<<[ \t]*'([A-Za-z_]\w*)'[ \t]*\r?\n/.exec(command);
+          let invocation = command;
+          if (heredoc && /[ \t]+<<[ \t]*arg[ \t]*\r?\n$/.test(heredoc[0].replace(inertShellText, "arg"))) {
+            const lines = command.slice(heredoc[0].length).split(/\r?\n/);
+            if (lines.indexOf(heredoc[2]) === lines.length - 1) invocation = heredoc[1];
+          }
+          if (/[;&|<>()`$'"\r\n\\]/.test(invocation.replace(inertShellText, "arg"))) return;
+          // OMP may show CLI hints alongside stdout. Still require exactly one canonical receipt.
+          pr = pullRequest(text.text.split(/\r?\n/).filter(line => !/^hint:(?: |$)/.test(line)).join("\n").trim());
           if (!pr || !(await routeFor(pr))) return;
           // GitHub knows whether creation produced a draft, regardless of shell spelling.
           const view = await pi.exec("gh", ["pr", "view", pr.url, "--json", "url,isDraft,state"], {
