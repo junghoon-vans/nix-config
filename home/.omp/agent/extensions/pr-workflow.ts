@@ -13,7 +13,7 @@ const timePattern = /^\d+\.\d{6}$/;
 const messageType = "nix-config.pr-workflow";
 const defaultTemplates = {
   share: "PR for review: {{pr_url}}",
-  request_rereview: "Review feedback addressed. Please re-review: {{pr_url}}",
+  request_rereview: "Please take another look: {{pr_url}}",
 };
 
 type PullRequest = { repo: string; number: string; url: string };
@@ -501,7 +501,7 @@ ${org ? "" : `<label>Routing <select name="mode">
     try {
       const text = event.content[0];
       const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command.trim() : "";
-      if ((event.toolName === "pr_monitor" && event.input.action === "reply") || /^pr_monitor\s+reply\s/.test(command)) {
+      if ((event.toolName === "pr_monitor" && event.input.action === "reply") || /^pr_monitor[ \t]/.test(command)) {
         if (text?.type !== "text" || (command && (event.details?.exitCode || event.details?.outputIncomplete))) return;
         // Monitor errors are also text results. A receipt proves posting, not resolution.
         const receipt = /^(?:Replied on thread [\w-]+|Posted a PR comment on [^\s:]+): ((https:\/\/github\.com\/[\w-]+\/[\w.-]+\/pull\/\d+)#(?:discussion_r|issuecomment-)\d+)\s*$/.exec(text.text);
@@ -518,14 +518,18 @@ ${org ? "" : `<label>Routing <select name="mode">
         if (view.code !== 0) return;
         const { url, state, isDraft, headRefOid: head } = JSON.parse(view.stdout);
         if (typeof url !== "string" || pullRequest(url)?.url !== target.url || state !== "OPEN" || isDraft !== false ||
-            typeof head !== "string" || !headPattern.test(head) || head === opening.head ||
-            await readJson<Claim>(join(dir, `${head}.claim.json`))) return;
+            typeof head !== "string" || !headPattern.test(head) ||
+            await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return;
+        const pending = await activeClaim(dir, head, join(dir, `${head}.claim.json`));
+        if (pending.claim && (!pending.claim.prepared || pending.marker ||
+            pending.claim.channel !== opening.channel || pending.claim.workspace !== opening.workspace ||
+            pending.claim.threadTs !== opening.ts || pending.claim.head !== head)) return;
         const replyUrl = receipt[1];
         if (lastReply.get(target.url) === replyUrl) return;
         lastReply.set(target.url, replyUrl);
         pi.sendMessage({
           customType: messageType,
-          content: `Monitor reply posted: ${replyUrl}. After the batch, read skill://pr-workflow and assess whether the pushed changes at ${head} actually addressed the review and are ready for re-review. A reply alone is not approval. Only if ready, request Slack re-review once for ${target.url} at this head in the original thread. Otherwise skip.`,
+          content: `Monitor reply posted: ${replyUrl}. Read skill://pr-workflow and request Slack re-review once for ${target.url} at ${head} in the original thread. Do not wait for CI or require a new commit.`,
           display: true,
         }, { deliverAs: "aside" });
         return;
@@ -649,7 +653,6 @@ ${org ? "" : `<label>Routing <select name="mode">
             if (!opening || opening.channel !== channel || opening.workspace !== workspace || !timePattern.test(opening.ts)) {
               return result("No recorded Slack thread on the configured channel and workspace; do not send a new channel message.");
             }
-            if (opening.head === head) return result("No new head since the PR was shared; do not request re-review.");
             slot = head;
             threadTs = opening.ts;
           }
