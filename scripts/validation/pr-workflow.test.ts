@@ -689,6 +689,18 @@ test("selects mentions per action, with repo defaults ahead of owner overrides a
   const opening = (await omp.run("share")).details!;
   expect(opening.message).toBe("Share");
   await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  const otherUrl = prUrl.replace(/\/7$/, "/8");
+  const other = session();
+  other.remote.url = otherUrl;
+  await writeFile(config, JSON.stringify({
+    "example/*": org,
+    "example/repo": { mentions: [human], shareMentions: [ownerReviewer] },
+  }));
+  expect((await other.run("share", { prUrl: otherUrl })).details?.message).toBe(`<@${ownerReviewer}>\nShare`);
+  await writeFile(config, JSON.stringify({
+    "example/*": org,
+    "example/repo": { mentions: [human], shareMentions: [] },
+  }));
   omp.remote.headRefOid = reviewHead;
   const rereview = { headSha: reviewHead };
   expect((await omp.run("request_rereview", rereview)).details?.message).toBe(`<@${human}>\nRe-review`);
