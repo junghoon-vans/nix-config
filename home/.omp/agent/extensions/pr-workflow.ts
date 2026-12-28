@@ -1,8 +1,10 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import { link, mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 const prPattern = /^https:\/\/github\.com\/([\w][\w-]*\/[\w.-]+)\/pull\/([1-9]\d*)$/;
 const headPattern = /^[0-9a-f]{40}$/;
@@ -420,8 +422,66 @@ ${org ? "" : `<label>Routing <select name="mode">
   const lastReply = new Map<string, string>();
   let registry: { session: string; at: number; names: string[] } | undefined;
   let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
+  async function withDeliveryLock<T>(dir: string, apply: () => Promise<T>): Promise<T> {
+    await mkdir(dirname(dir), { recursive: true, mode: 0o700 });
+    // The SQLite file stays put; the OS releases its lock even on SIGKILL.
+    const lock = new Database(`${dir}.lock.sqlite`);
+    try {
+      for (let attempts = 0; ; attempts++) {
+        try {
+          lock.run("BEGIN IMMEDIATE");
+          break;
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "SQLITE_BUSY") || attempts === 39) throw error;
+          // A synchronous busy timeout could block the current holder's JS callbacks.
+          await delay(25);
+        }
+      }
+      return await apply();
+    } finally {
+      lock.close();
+    }
+  }
+
+  async function cleanupTerminalReport(text: string, warn: (message: string) => void) {
+    // CLOSED is reversible: keep the original Slack thread and deduplication records.
+    const report = /^\[PR Monitor\] \[([^\]]+)\]\((\S+)\) — "[^\n]*" — MERGED\n/.exec(text);
+    if (!report || !text.trimEnd().endsWith("\n- Monitor stopped: PR merged")) return;
+    const pr = pullRequest(report[2]);
+    if (!pr || report[1].toLowerCase() !== `${pr.repo}#${pr.number}`) return;
+
+    lastReply.delete(pr.url);
+    if (verified?.url === pr.url) verified = undefined;
+    try {
+      const dir = stateDirectory(pr);
+      // Record the irreversible merge first, even if a writer currently holds the lock.
+      await mkdir(dirname(dir), { recursive: true, mode: 0o700 });
+      await writeFile(`${dir}.merged`, "", { mode: 0o600 });
+      await withDeliveryLock(dir, () => rm(dir, { recursive: true, force: true }));
+    } catch {
+      warn(`Could not remove local Slack delivery records for ${pr.url}.`);
+    }
+  }
+
+  pi.on("message_end", async ({ message }, ctx) => {
+    if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted() || message.role !== "custom" ||
+        message.customType !== "pr-monitor" || typeof message.content !== "string") return;
+    await cleanupTerminalReport(message.content, warning => ctx.ui.notify(warning, "warning"));
+  });
+
   pi.on("tool_result", async (event, ctx) => {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
+    // Manual flush returns reports to its caller instead of sending custom messages.
+    if ((event.toolName === "pr_monitor" && event.input.action === "flush") ||
+        (event.toolName === "bash" && /^pr_monitor\s+flush\s+--pr(?:=|\s+)["']?[\w./:#-]+["']?\s*$/.test(event.input.command))) {
+      const output = event.content[0];
+      if (event.isError || output?.type !== "text" ||
+          (event.toolName === "bash" && (event.details?.exitCode || event.details?.outputIncomplete))) return;
+      for (const report of output.text.split("\n\n")) {
+        await cleanupTerminalReport(report, warning => ctx.ui.notify(warning, "warning"));
+      }
+      return;
+    }
     if (event.toolName === "bash" && event.input.command === "o2ctl mcp list") {
       registry = undefined;
       const text = event.content[0];
@@ -596,6 +656,10 @@ ${org ? "" : `<label>Routing <select name="mode">
           if (!message) return result("Invalid Slack template: check the Markdown file under templates/, supported placeholders, and the 3,000 character limit. Do not send.");
           const ticket = `${pr.repo}/${pr.number}/${slot}/${randomUUID()}`;
           let claim: Claim = { ticket, channel, head, threadTs, workspace, transport, prepared: true };
+          return await withDeliveryLock(dir, async () => {
+          if ((await stat(`${dir}.merged`, { throwIfNoEntry: false }))?.isFile()) {
+            return result("PR is merged; do not send.");
+          }
           await mkdir(dir, { recursive: true, mode: 0o700 });
           const transportPath = join(dir, `${slot}.transport.json`);
           try {
@@ -646,6 +710,7 @@ ${org ? "" : `<label>Routing <select name="mode">
           const browserUrl = transport === "ego" ? `${workspace}/archives/${channel}${threadTs ? `/p${threadTs.replace(".", "")}` : ""}` : undefined;
           const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer };
           return result(JSON.stringify(details), details);
+          });
         }
 
         if (!params.ticket) return result("A delivery ticket is required.");
@@ -655,6 +720,10 @@ ${org ? "" : `<label>Routing <select name="mode">
         finishing.add(params.ticket);
         try {
           const dir = stateDirectory(pr);
+          return await withDeliveryLock(dir, async () => {
+          if ((await stat(`${dir}.merged`, { throwIfNoEntry: false }))?.isFile()) {
+            return result("PR is merged; delivery records are no longer active.");
+          }
           const claimPath = join(dir, `${match[3]}.claim.json`);
           const receiptPath = join(dir, `${match[3]}.receipt.json`);
           const { claim, decision: started } = await activeClaim(dir, match[3], claimPath);
@@ -692,6 +761,7 @@ ${org ? "" : `<label>Routing <select name="mode">
           const receipt = { channel: claim.channel, ts, head: claim.head, workspace: claim.workspace, permalink };
           await writeFile(receiptPath, JSON.stringify(receipt), { flag: "wx", mode: 0o600 });
           return result("Slack delivery recorded.");
+          });
         } finally {
           finishing.delete(params.ticket);
         }

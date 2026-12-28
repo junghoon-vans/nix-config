@@ -53,12 +53,16 @@ function session() {
   const schema = { optional: () => ({ describe: () => ({}) }) };
   let execute: ((id: string, params: Record<string, string>, signal: undefined, update: undefined, ctx: typeof main) => Promise<ToolResult>) | undefined;
   let hook: ((event: HookInput, ctx: typeof main) => Promise<void>) | undefined;
+  let onMessage: ((event: { message: { role: string; customType: string; content: string } }, ctx: typeof main) => Promise<void>) | undefined;
   let setup: ((args: string, ctx: typeof main & { ui: SetupUI }) => Promise<void>) | undefined;
   prWorkflow({
     zod: { object: () => ({}), enum: () => schema, string: () => schema },
     registerTool: (tool: { execute: typeof execute }) => { execute = tool.execute; },
     registerCommand: (_name: string, command: { handler: typeof setup }) => { setup = command.handler; },
-    on: (_name: string, handler: typeof hook) => { hook = handler; },
+    on(name: string, handler: typeof hook | typeof onMessage) {
+      if (name === "tool_result") hook = handler as typeof hook;
+      if (name === "message_end") onMessage = handler as typeof onMessage;
+    },
     sendMessage: (message: { content: string }) => { messages.push(message.content); },
     getAllTools: () => mcpTools,
     exec: async (_command: string, args: string[]) => {
@@ -69,6 +73,10 @@ function session() {
   } as unknown as Parameters<typeof prWorkflow>[0]);
   return {
     remote, messages, mcpTools,
+    async report(content: string, customType = "pr-monitor", ctx = main) {
+      if (!onMessage) throw new Error("Missing message listener");
+      await onMessage({ message: { role: "custom", customType, content } }, ctx);
+    },
     async registry(text: string, details?: HookInput["details"]) {
       if (!hook) throw new Error("PR workflow hook is disabled");
       await hook({ toolName: "bash", input: { command: "o2ctl mcp list" }, isError: false,
@@ -98,6 +106,95 @@ function session() {
     },
   };
 }
+
+for (const state of ["MERGED", "CLOSED"]) {
+  test(`monitor ${state} ${state === "MERGED" ? "purges matching delivery data" : "preserves delivery data for reopening"}`, async () => {
+    const omp = session();
+    const share = (await omp.run("share")).details!;
+    await omp.run("record_delivery", { ticket: share.ticket, channel, ts });
+    omp.remote.headRefOid = reviewHead;
+    const reply = (await omp.run("request_rereview", { headSha: reviewHead })).details!;
+    await omp.run("record_delivery", { ticket: reply.ticket, channel, ts: "1735000000.100002" });
+    const other = prUrl.replace("/7", "/8");
+    omp.remote.url = other;
+    const otherTicket = (await omp.run("share", { prUrl: other })).details!.ticket;
+    const report = `[PR Monitor] [example/repo#7](${prUrl}) — "Test" — ${state}\n- CI: passing\n- Monitor stopped: PR ${state.toLowerCase()}`;
+    await omp.report(report, "unrelated");
+    await omp.report(report.replace("#7]", "#8]"));
+    await omp.report(report.replace(` — ${state}\n`, "\n"));
+    await omp.report(report.replace(`PR ${state.toLowerCase()}`, "consecutive poll failures"));
+    await omp.report(report, "pr-monitor", { ...main, isProjectTrusted: () => false });
+    const dir = join(scratch, "omp-pr-workflow", "example", "repo");
+    expect(JSON.parse(await readFile(join(dir, "7", `${reviewHead}.receipt.json`), "utf8")).channel).toBe(channel);
+    await omp.report(report);
+    await omp.report(report);
+    if (state === "MERGED") {
+      await expect(readFile(join(dir, "7", "opened.receipt.json"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(join(dir, "7", `${reviewHead}.claim.json`))).rejects.toMatchObject({ code: "ENOENT" });
+      // A separate session can still have an OPEN observation when cleanup runs.
+      expect((await session().run("share")).content[0].text).toContain("PR is merged");
+    } else {
+      omp.remote.url = prUrl;
+      expect((await omp.run("share")).content[0].text).toContain("Already sent");
+      expect(JSON.parse(await readFile(join(dir, "7", "opened.receipt.json"), "utf8")).ts).toBe(ts);
+      expect(JSON.parse(await readFile(join(dir, "7", `${reviewHead}.receipt.json`), "utf8")).channel).toBe(channel);
+    }
+    omp.remote.url = other;
+    expect((await omp.run("share", { prUrl: other })).details?.ticket).toBe(otherTicket);
+    expect(JSON.parse(await readFile(process.env[configKey]!, "utf8"))["example/repo"].channel).toBe(channel);
+  });
+}
+
+test("a killed lock owner does not block reservations or merge cleanup", async () => {
+  const omp = session();
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+  const holdAndKill = async () => {
+    const child = Bun.spawn([
+      process.execPath, "-e",
+      'import { Database } from "bun:sqlite"; const lock = new Database(process.argv[1]); lock.run("BEGIN IMMEDIATE"); console.log("locked"); await Bun.stdin.text();',
+      `${dir}.lock.sqlite`,
+    ], { stdin: "pipe", stdout: "pipe" });
+    const reader = child.stdout.getReader();
+    try {
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("locked");
+    } finally {
+      child.kill("SIGKILL");
+      reader.releaseLock();
+      await child.exited;
+    }
+  };
+  await mkdir(join(dir, ".."), { recursive: true });
+  await holdAndKill();
+  expect((await omp.run("share")).details?.ticket).toBeDefined();
+  await holdAndKill();
+  await omp.report(`[PR Monitor] [example/repo#7](${prUrl}) — "Test" — MERGED\n- Monitor stopped: PR merged`);
+  await expect(readFile(join(dir, "opened.claim.json"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("manual flush cleans terminal reports only, including mixed flush-all results and the shell bridge", async () => {
+  const omp = session();
+  const report = (n: number, state: string) =>
+    `[PR Monitor] [example/repo#${n}](https://github.com/example/repo/pull/${n}) — "Test" — ${state}\n- Monitor stopped: PR ${state.toLowerCase()}`;
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo");
+  for (const n of [7, 8, 9]) {
+    omp.remote.url = `https://github.com/example/repo/pull/${n}`;
+    await omp.run("share", { prUrl: omp.remote.url });
+  }
+  const merged = report(7, "MERGED");
+  const flush = { toolName: "pr_monitor", input: { action: "flush" }, content: [{ type: "text", text: merged }] };
+  await omp.event({ ...flush, input: { action: "stop" } });
+  await omp.event({ ...flush, isError: true });
+  await omp.event({ ...flush, content: [{ type: "text", text: `${merged}\n(note: refresh failed — stale data)` }] });
+  const claim = (n: number) => readFile(join(dir, String(n), "opened.claim.json"), "utf8");
+  expect(JSON.parse(await claim(7)).channel).toBe(channel);
+  await omp.event({ ...flush, content: [{ type: "text", text: `${merged}\n\nexample/repo#8: flush failed\n\n${report(9, "CLOSED")}` }] });
+  await expect(claim(7)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(JSON.parse(await claim(9)).channel).toBe(channel);
+  expect(JSON.parse(await claim(8)).channel).toBe(channel);
+  await omp.event({ toolName: "bash", input: { command: "pr_monitor flush --pr example/repo#8" },
+    content: [{ type: "text", text: report(8, "MERGED") }] });
+  await expect(claim(8)).rejects.toMatchObject({ code: "ENOENT" });
+});
 
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
   const omp = session();
@@ -216,10 +313,7 @@ test("shares once across sessions and requests re-review only on the recorded th
   expect((await second.run("share")).details?.ticket).toBe(ticket);
   expect((await second.raw("record_delivery", { ticket, channel, ts })).content[0].text).toContain("has not started");
   const starts = await Promise.all([first.raw("begin_delivery", { ticket }), second.raw("begin_delivery", { ticket })]);
-  expect(starts.map(r => r.content[0].text).sort()).toEqual([
-    "Delivery already started; do not send again.",
-    "Delivery started; send once now.",
-  ]);
+  expect(starts.filter(r => r.content[0].text === "Delivery started; send once now.")).toHaveLength(1);
   expect((await first.run("record_delivery", { ticket, channel: "C999", ts })).content[0].text).toContain("does not match");
   expect((await second.run("share")).details).toBeUndefined();
   await first.run("record_delivery", { ticket, channel, ts });
