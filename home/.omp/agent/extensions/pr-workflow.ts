@@ -571,7 +571,8 @@ ${org ? "" : `<label>Routing <select name="mode">
           });
           if (view.code !== 0) return;
           const remote = JSON.parse(view.stdout);
-          if (remote.url !== pr.url || remote.isDraft !== false || remote.state !== "OPEN") return;
+          if (typeof remote.url !== "string" || pullRequest(remote.url)?.url !== pr.url ||
+              remote.isDraft !== false || remote.state !== "OPEN") return;
         } else {
           const match = /^mcp-github\s+create_pull_request\s+([\w-]+)\s+([\w.-]+)\s/.exec(command);
           if (!match || /(?:^|\s)--draft(?:\s|$)/.test(command)) return;

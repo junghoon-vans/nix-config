@@ -217,6 +217,7 @@ test("detects successful standalone gh PR creation without accepting drafts or u
   await notify(`gh pr create --title "Fix A & B" --body '### Summary\n- Fix A | B\n- Keep the existing behavior'`);
   await notify(String.raw`gh pr create --title "Fix \"A\" & B" --body "Summary"`);
   await notify(String.raw`gh pr create --title "Fix C:\Temp path" --body "Summary"`);
+  omp.remote.url = prUrl.replace("/example/repo/", "/Example/Repo/");
   await notify('gh pr create --title "--draft" --body "Summary"');
   expect(omp.messages).toEqual(Array(5).fill(`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`));
 });
