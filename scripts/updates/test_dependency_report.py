@@ -10,7 +10,7 @@ class DependencyReportTests(unittest.TestCase):
     def test_repository_moves_never_compare_revisions_in_the_wrong_repository(self):
         before = {"example": {"repository": "org/old", "revision": "old", "hash": "a"}}
         after = {"example": {"repository": "org/new", "revision": "new", "hash": "b"}}
-        self.assertIsNone(self.report("modules/paseo-plugins.json", before, after)[0]["compare"])
+        self.assertIsNone(self.report("modules/tern-plugins.json", before, after)[0]["compare"])
         old = {"root": "root", "nodes": {
             "root": {"inputs": {"tool": "tool"}},
             "tool": {"locked": {"type": "github", "owner": "org", "repo": "old", "rev": "a"}},
@@ -95,7 +95,7 @@ class DependencyReportTests(unittest.TestCase):
 
     def test_all_fixed_release_packages_include_old_new_version_and_hash(self):
         for name, tag in (("apm", "v"), ("bun", "bun-v"), ("gnomcp", "v"),
-                          ("omp", "v"), ("paseo", "v"), ("officecli", "v")):
+                          ("omp", "v"), ("officecli", "v")):
             with self.subTest(package=name):
                 rows = self.report("release-pins.json", {name: {"version": "1.0.0", "hash": "old"}},
                                    {name: {"version": "2.0.0", "hash": "new"}})
@@ -237,17 +237,6 @@ class DependencyReportTests(unittest.TestCase):
         self.assertEqual(render_title(manifest_rows + rows),
                          "chore(deps): update APM org/skills / skills/a, APM org/skills / skills/transitive")
 
-    def test_plugins_include_grouped_unchanged_members_without_fabricated_versions(self):
-        old = {"first": {"repository": "org/plugin", "revision": "a" * 40, "hash": "old"},
-               "second": {"repository": "org/plugin", "revision": "c" * 40, "hash": "same"}}
-        new = copy.deepcopy(old)
-        new["first"].update(revision="b" * 40, hash="new")
-        rows = self.report("modules/paseo-plugins.json", old, new)
-        self.assertIn("revision: " + "a" * 40, rows[0]["previous"])
-        self.assertIn("revision: " + "b" * 40, rows[0]["next"])
-        self.assertEqual(rows[1]["change"], "Unchanged")
-        self.assertEqual(render_title(rows), "chore(deps): update first")
-
     def test_added_removed_missing_metadata_and_noop(self):
         rows = self.report("release-pins.json", {"gone": {"hash": "old"}}, {"new": {"hash": "new"}})
         self.assertEqual(rows[0]["change"], "Removed")
@@ -284,7 +273,7 @@ class DependencyReportTests(unittest.TestCase):
              '  gnoRev = "same";\n  gnoHash = "old";\n  gnoplsRev = "retained";\n',
              '  gnoRev = "same";\n  gnoHash = "new";\n  gnoplsRev = "retained";\n',
              "gno", "gnopls", "Hash: old", "Hash: new"),
-            ("Paseo", "modules/paseo-plugins.json",
+            ("Tern", "modules/tern-plugins.json",
              {"first": {"revision": "old", "hash": "old"}, "second": {"revision": "same", "hash": "same"}},
              {"first": {"revision": "new", "hash": "new"}, "second": {"revision": "same", "hash": "same"}},
              "first", "second", "revision: old", "revision: new"),

@@ -14,7 +14,7 @@ PR = {
     "node_id": "PR_fixture", "state": "open", "draft": False, "merged": False,
     "user": {"login": "nix-config-dependabot[bot]", "type": "Bot"},
     "base": {"ref": "main", "repo": {"full_name": REPO}},
-    "head": {"ref": "automation/update-paseo-plugins", "sha": HEAD,
+    "head": {"ref": "automation/update-omp", "sha": HEAD,
              "repo": {"full_name": REPO}},
     "changed_files": 1, "auto_merge": None,
     "labels": [],
@@ -98,7 +98,7 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
         self.log = self.root / "mutations.jsonl"
         self.fixture = {
             "pr": copy.deepcopy(PR),
-            "pages": [[{"filename": "modules/paseo-plugins.json", "status": "modified"}]],
+            "pages": [[{"filename": "release-pins.json", "status": "modified"}]],
         }
 
     def run_helper(self, branch=None, head=HEAD, source="updater"):
@@ -122,12 +122,11 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
             "homebrew": ["flake.lock"],
             "apm": ["release-pins.json", "apm.lock.yaml"],
             "bun": ["release-pins.json"], "gnomcp": ["release-pins.json"],
-            "omp": ["release-pins.json"], "paseo": ["release-pins.json"],
+            "omp": ["release-pins.json"],
             "gno": ["modules/languages/gno.nix"],
             "hermes": ["flake.nix", "flake.lock", "modules/hermes-pnpm-hashes.json"],
             "apm-skills": ["apm.yml", "apm.lock.yaml", "docs/skills.md"],
             "npm-mcps": ["home/.omp/agent/mcp.json"],
-            "paseo-plugins": ["modules/paseo-plugins.json"],
         }
         for updater, paths in cases.items():
             with self.subTest(updater=updater):
@@ -150,7 +149,7 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
     def test_hermes_update_with_unrelated_file_never_mutates(self):
         paths = [
             "flake.nix", "flake.lock", "modules/hermes-pnpm-hashes.json",
-            "modules/paseo-plugins.json",
+            "release-pins.json",
         ]
         self.fixture["pr"]["head"]["ref"] = "automation/update-hermes"
         self.fixture["pr"]["changed_files"] = len(paths)
@@ -178,7 +177,7 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
                 self.assert_refused()
 
     def test_unknown_or_mismatched_branch_and_invalid_head_never_mutate(self):
-        for branch in ["automation/update-paseo-plugins-extra", "dependabot/npm/x", "automation/update-homebrew"]:
+        for branch in ["automation/update-omp-extra", "dependabot/npm/x", "automation/update-homebrew"]:
             with self.subTest(branch=branch):
                 self.assert_refused(branch=branch)
         self.assert_refused(head="not-a-sha")
@@ -187,17 +186,17 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
         cases = [
             [], [{"filename": "flake.lock", "status": "modified"}],
             [{"filename": ".github/workflows/validate.yml", "status": "modified"}],
-            [{"filename": "modules/paseo-plugins.json", "status": "removed"}],
-            [{"filename": "modules/paseo-plugins.json", "status": "added"}],
-            [{"filename": "modules/paseo-plugins.json", "status": "renamed", "previous_filename": "evil"}],
-            [{"filename": "modules/paseo-plugins.json", "status": "modified"},
+            [{"filename": "release-pins.json", "status": "removed"}],
+            [{"filename": "release-pins.json", "status": "added"}],
+            [{"filename": "release-pins.json", "status": "renamed", "previous_filename": "evil"}],
+            [{"filename": "release-pins.json", "status": "modified"},
              {"filename": "evil", "status": "modified"}],
         ]
         for files in cases:
             with self.subTest(files=files):
                 self.fixture["pages"] = [files]
                 self.assert_refused()
-        self.fixture["pages"] = [[{"filename": "modules/paseo-plugins.json", "status": "modified"}]]
+        self.fixture["pages"] = [[{"filename": "release-pins.json", "status": "modified"}]]
         self.fixture["pr"]["changed_files"] = 2
         self.assert_refused()
 

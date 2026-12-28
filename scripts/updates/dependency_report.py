@@ -21,7 +21,7 @@ SPEC.loader.exec_module(fixed_release)
 
 PATHS = (
     "flake.nix", "flake.lock", "release-pins.json", "modules/languages/gno.nix",
-    "home/.omp/agent/mcp.json", "apm.yml", "apm.lock.yaml", "modules/paseo-plugins.json",
+    "home/.omp/agent/mcp.json", "apm.yml", "apm.lock.yaml",
     "modules/hermes-pnpm-hashes.json", "modules/tern-plugins.json",
 )
 
@@ -165,7 +165,7 @@ def flake_source_rows(before, after):
 
 
 def collect_rows(before, after):
-    """Return all changed pins, plus unchanged members of grouped Gno/plugin updates."""
+    """Return all changed pins, plus unchanged members of grouped Gno updates."""
     rows = []
     for path in PATHS:
         old_text, new_text = before.get(path), after.get(path)
@@ -195,10 +195,9 @@ def collect_rows(before, after):
                             return pin({key: server[key] for key in ("command", "args", "url") if key in server})
                         rows.append(row(f"npm MCP {name}", launch(old.get(name)), launch(new.get(name))))
             else:
-                grouped = path == "modules/paseo-plugins.json"
                 for name in sorted(old.keys() | new.keys()):
                     a, b = old.get(name), new.get(name)
-                    if a == b and not grouped:
+                    if a == b:
                         continue
                     source = b or a or {}
                     if path == "release-pins.json":

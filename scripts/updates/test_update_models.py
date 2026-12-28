@@ -24,7 +24,6 @@ class ModelSelectionTests(unittest.TestCase):
         self.write("flake.lock", json.dumps({"nodes": {"hermes-agent": {"locked": {
             "type": "github", "owner": "NousResearch", "repo": "hermes-agent", "rev": "a" * 40}}}}))
         self.write("home/.omp/agent/config.yml", "# preserve comment\nmodelRoles:\n  default: 'openai-codex/gpt-6.9-terra:high'\n  other: openai/gpt-6.9-terra\n")
-        self.write("home/.paseo/config.json", '{"daemon":{"agentProfiles":[{"id":"main","provider":"omp","model":"openai-codex/gpt-6.9-terra:low"}]}}\n')
         self.write("modules/hermes.nix", 'backends.model_map = { options = [ { name = "native"; provider = "openai-codex"; model = "gpt-6.9-terra"; } ]; };\n')
         self.before = {p: (self.root / p).read_text() for p in (*updater.TARGETS.values(), "release-pins.json", "flake.lock")}
         self.models = ["gpt-6.9-terra", "gpt-6.10-terra", "gpt-6.11-sol", "gpt-7-terra-preview"]
@@ -34,11 +33,6 @@ class ModelSelectionTests(unittest.TestCase):
             ("hermes", "NousResearch/hermes-agent", "hermes_cli/codex_models.py", "a" * 40),
         ):
             self.data["sources"].append({"client": client, "provider": "openai-codex", "kind": "static-catalog", "role": "support", "pin_revision": pin, "revision": "a" * 40, "url": f"https://raw.githubusercontent.com/{repo}/{'a' * 40}/{path}", "models": self.models})
-        self.data["sources"].append({
-            "client": "paseo", "provider": "openai-codex", "kind": "nonproduction-fixture",
-            "role": "support", "pin_revision": "NONPRODUCTION", "revision": "NONPRODUCTION",
-            "url": "file:///fixtures/paseo.json", "omp_revision": "a" * 40, "models": self.models,
-        })
 
     def write(self, path, text):
         target = self.root / path
@@ -62,28 +56,6 @@ class ModelSelectionTests(unittest.TestCase):
         changed, _ = self.run_update()
         self.assertEqual(changed, {})
 
-    def test_paseo_promotion_updates_model_names_but_preserves_custom_text(self):
-        old = "openai-codex/gpt-6.9-terra"
-        new = "openai-codex/gpt-6.10-terra"
-        profiles = [
-            {"id": "daily", "provider": "omp", "model": old + ":low",
-             "name": "Daily · GPT-6.9 TERRA · low", "thinkingOptionId": "low"},
-            {"id": "custom", "provider": "omp", "model": old, "name": "Compare with GPT-6.9 TERRA"},
-            {"id": "other", "provider": "codex", "model": old, "name": "GPT-6.9 TERRA"},
-        ]
-        models = [{"id": old, "label": "GPT-6.9 TERRA", "isDefault": True}]
-        config = {"daemon": {"agentProfiles": profiles},
-                  "agents": {"providers": {"omp": {"additionalModels": models}}}}
-        path = "home/.paseo/config.json"
-        self.write(path, json.dumps(config, indent=2, ensure_ascii=False) + "\n")
-
-        self.run_update()
-
-        profiles[0].update(model=new + ":low", name="Daily · GPT-6.10 TERRA · low")
-        profiles[1]["model"] = new
-        models[0].update(id=new, label="GPT-6.10 TERRA")
-        self.assertEqual((self.root / path).read_text(), json.dumps(config, indent=2, ensure_ascii=False) + "\n")
-
     def test_shared_sol_promotes_supported_consumers_and_blocks_unsupported_hermes(self):
         for path in updater.TARGETS.values():
             self.write(path, self.before[path].replace("gpt-6.9-terra", "gpt-6.1-sol").replace("gpt-6-sol", "gpt-6.1-sol"))
@@ -96,15 +68,13 @@ class ModelSelectionTests(unittest.TestCase):
             row["models"] = ["gpt-6.1-sol"] + (["gpt-6.2-sol"] if row["client"] != "hermes" else [])
         changed, report = self.run_update()
         self.assertEqual(set(p.relative_to(self.root).as_posix() for p in changed), {
-            "home/.omp/agent/config.yml", "home/.paseo/config.json", "modules/hermes.nix",
+            "home/.omp/agent/config.yml", "modules/hermes.nix",
         })
         self.assertEqual(hermes.read_text(), original_hermes.replace(
             "openai-codex/gpt-6.1-sol:high", "openai-codex/gpt-6.2-sol:high",
         ))
-        self.assertIn("openai-codex/gpt-6.2-sol:low", (self.root / "home/.paseo/config.json").read_text())
         report_text = "\n".join(report)
         self.assertIn("`omp`: `gpt-6.1-sol` → `gpt-6.2-sol`", report_text)
-        self.assertIn("`paseo`: `gpt-6.1-sol` → `gpt-6.2-sol`", report_text)
         self.assertIn("hermes: gpt-6.1-sol → gpt-6.2-sol: blocked by hermes", report_text)
         self.assertEqual(self.run_update()[0], {})
 
@@ -153,7 +123,7 @@ class ModelSelectionTests(unittest.TestCase):
         self.data["sources"] = [source for source in self.data["sources"] if source["client"] != "hermes"]
         changed, report = self.run_update()
         self.assertEqual(set(p.relative_to(self.root).as_posix() for p in changed), {
-            "home/.omp/agent/config.yml", "home/.paseo/config.json",
+            "home/.omp/agent/config.yml",
         })
         self.assertEqual((self.root / "modules/hermes.nix").read_text(), self.before["modules/hermes.nix"])
         self.assertIn("blocked by hermes", "\n".join(report))
@@ -164,15 +134,6 @@ class ModelSelectionTests(unittest.TestCase):
         changed, report = self.run_update()
         self.assertEqual(changed, {})
         self.assertIn("ambiguous same-family", "\n".join(report))
-
-    def test_aliases_in_transport_union_remain_ambiguous(self):
-        for row in self.data["sources"]:
-            row["models"] = ["gpt-6.9-terra", "gpt-7-terra", "gpt-7.0-terra"]
-            if row["client"] == "paseo":
-                row["models"].remove("gpt-7.0-terra")
-        changed, report = self.run_update()
-        self.assertEqual(changed, {})
-        self.assertIn("paseo: gpt-6.9-terra: ambiguous same-family", "\n".join(report))
 
     def test_wm_family_and_effort_option_are_preserved(self):
         path = "home/.omp/agent/config.yml"
@@ -200,52 +161,13 @@ class ModelSelectionTests(unittest.TestCase):
                 row["models"] += ["gpt-6.11-terra"]
         changed, _ = self.run_update()
         self.assertEqual(set(p.relative_to(self.root).as_posix() for p in changed), {
-            omp_path, "home/.paseo/config.json", "modules/hermes.nix",
+            omp_path, "modules/hermes.nix",
         })
         self.assertEqual((self.root / omp_path).read_text(),
                          "# preserve comment\nmodelRoles:\n  default: 'openai-codex/gpt-6.11-terra:high'\n"
                          "  other: openai/gpt-6.9-terra\n  deep: openai-codex/gpt-6.11-terra:medium\n")
-        self.assertIn("openai-codex/gpt-6.10-terra:low", (self.root / "home/.paseo/config.json").read_text())
         self.assertEqual((self.root / "modules/hermes.nix").read_text(),
                          self.before["modules/hermes.nix"].replace("gpt-6.9-terra", "gpt-6.10-terra"))
-
-    def test_no_common_transport_successor_leaves_only_paseo_unchanged(self):
-        for row in self.data["sources"]:
-            row["models"] = {
-                "omp": ["gpt-6.9-terra", "gpt-6.10-terra"],
-                "paseo": ["gpt-6.9-terra"],
-                "hermes": ["gpt-6.9-terra", "gpt-6.11-terra"],
-            }[row["client"]]
-        changed, report = self.run_update()
-        self.assertEqual(set(p.relative_to(self.root).as_posix() for p in changed), {
-            "home/.omp/agent/config.yml", "modules/hermes.nix",
-        })
-        self.assertIn("paseo: gpt-6.9-terra → gpt-6.10-terra: blocked by paseo", "\n".join(report))
-        self.assertEqual((self.root / "home/.paseo/config.json").read_text(), self.before["home/.paseo/config.json"])
-
-    def test_missing_paseo_transport_proof_blocks_only_paseo(self):
-        self.data["sources"] = [source for source in self.data["sources"] if source["client"] != "paseo"]
-        changed, report = self.run_update()
-        self.assertEqual(set(p.relative_to(self.root).as_posix() for p in changed), {
-            "home/.omp/agent/config.yml", "modules/hermes.nix",
-        })
-        self.assertIn("blocked by paseo", "\n".join(report))
-        self.assertEqual((self.root / "home/.paseo/config.json").read_text(), self.before["home/.paseo/config.json"])
-
-    def test_paseo_only_reference_still_requires_omp_during_validation(self):
-        self.write("home/.omp/agent/config.yml", "modelRoles: {}\n")
-        self.write("modules/hermes.nix", "")
-        self.data["errors"].append("omp: pinned source unavailable")
-        with self.assertRaisesRegex(ValueError, r"paseo, requires omp"):
-            self.run_update(check=True)
-
-    def test_paseo_omp_revision_mismatch_fails_closed_before_edits(self):
-        paseo = next(source for source in self.data["sources"] if source["client"] == "paseo")
-        paseo["omp_revision"] = "b" * 40
-        with self.assertRaisesRegex(ValueError, "does not match OMP revision"):
-            self.run_update()
-        for path in updater.TARGETS.values():
-            self.assertEqual((self.root / path).read_text(), self.before[path])
 
     def test_omp_compatibility_aggregate_requires_matching_provenance_and_reports_tier(self):
         omp = next(source for source in self.data["sources"] if source["client"] == "omp")
@@ -338,20 +260,16 @@ class ModelSelectionTests(unittest.TestCase):
         changed, _ = self.run_update()
         self.assertIn("default: 'openai-codex/gpt-6.10-terra:high'", changed[self.root / path])
         self.write(path, self.before[path])
-        paseo = "home/.paseo/config.json"
-        self.write(paseo, self.before[paseo])
         self.commit_fixture_base()
         self.write(path, self.before[path] + "  slow: openai-codex/gpt-6.12-terra:low\n")
-        self.write(paseo, self.before[paseo].replace("gpt-6.9-terra", "gpt-6.12-terra"))
         changed, report = self.run_update(check=True, base_ref="HEAD")
         self.assertFalse(changed)
         text = "\n".join(report)
         self.assertIn("`gpt-6.12-terra` (omp, `modelRoles.slow`)", text)
-        self.assertIn("`gpt-6.12-terra` (paseo, `agentProfiles.main.model`)", text)
         self.assertIn(self.data["codex_discovery"]["url"], text)
         self.assertIn("NOT VERIFIED", text)
 
-    def test_check_rejects_dynamic_for_default_delegation_and_provider_defaults(self):
+    def test_check_rejects_dynamic_for_defaults_and_delegation(self):
         self._with_codex_discovery()
         self.commit_fixture_base()
         omp_path = "home/.omp/agent/config.yml"
@@ -365,15 +283,6 @@ class ModelSelectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, r"gpt-6.12-terra \(omp, requires omp\)"):
                     self.run_update(check=True, base_ref="HEAD")
 
-        self.write(omp_path, self.before[omp_path])
-        paseo_path = "home/.paseo/config.json"
-        self.write(paseo_path, json.dumps({"agents": {"providers": {"omp": {"additionalModels": [
-            {"id": "openai-codex/gpt-6.12-terra", "isDefault": True},
-        ]}}}}))
-        with self.assertRaisesRegex(ValueError, r"gpt-6.12-terra \(paseo, requires omp\)"):
-            self.run_update(check=True, base_ref="HEAD")
-
-        self.write(paseo_path, self.before[paseo_path])
         slow = self.before[omp_path] + "  slow: openai-codex/gpt-6.12-terra:low\n"
         self.write(omp_path, slow)
         self.commit_fixture_base()
@@ -381,10 +290,11 @@ class ModelSelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"gpt-6.12-terra \(omp, requires omp\)"):
             self.run_update(check=True, base_ref="HEAD")
 
-    def test_check_requires_exact_codex_slug_and_both_pinned_transport_proofs(self):
+    def test_check_requires_exact_codex_slug_and_pinned_runtime_discovery_support(self):
         omp = self._with_codex_discovery()
-        path = "home/.paseo/config.json"
-        self.write(path, self.before[path].replace("gpt-6.9-terra", "gpt-6.12-terra"))
+        path = "home/.omp/agent/config.yml"
+        slow = self.before[path] + "  slow: openai-codex/gpt-6.12-terra:low\n"
+        self.write(path, slow)
         official = self.data["codex_discovery"]
         self.data["codex_discovery"] = {**official, "models": ["gpt-6.12-terra-wm"]}
         with self.assertRaisesRegex(ValueError, "exact ID is not listed"):
@@ -400,15 +310,10 @@ class ModelSelectionTests(unittest.TestCase):
         self.write(path, self.before[path])
         self.run_update(check=True)  # An unavailable optional source cannot fail a static pass.
 
-        self.write(path, self.before[path].replace("gpt-6.9-terra", "gpt-6.12-terra"))
+        self.write(path, slow)
         self.data["codex_discovery"] = official
         omp["dynamic_discovery"] = False
-        with self.assertRaisesRegex(ValueError, "paseo, requires omp"):
-            self.run_update(check=True)
-
-        omp["dynamic_discovery"] = True
-        self.data["errors"].append("paseo: pinned transport unavailable")
-        with self.assertRaisesRegex(ValueError, "pinned transport unavailable"):
+        with self.assertRaisesRegex(ValueError, "omp, requires omp"):
             self.run_update(check=True)
 
 

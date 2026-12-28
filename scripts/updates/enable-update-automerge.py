@@ -18,13 +18,12 @@ UPDATE_PATHS = {
     "automation/update-apm": {"release-pins.json", "apm.lock.yaml"},
     **{
         f"automation/update-{package}": {"release-pins.json"}
-        for package in ("bun", "gnomcp", "omp", "paseo")
+        for package in ("bun", "gnomcp", "omp")
     },
     "automation/update-gno": {"modules/languages/gno.nix"},
     "automation/update-hermes": {"flake.nix", "flake.lock", "modules/hermes-pnpm-hashes.json"},
     "automation/update-apm-skills": {"apm.yml", "apm.lock.yaml", "docs/skills.md"},
     "automation/update-npm-mcps": {"home/.omp/agent/mcp.json"},
-    "automation/update-paseo-plugins": {"modules/paseo-plugins.json"},
 }
 DEPENDABOT_ID = 49699333
 SCHEMA_QUERY = """query {
