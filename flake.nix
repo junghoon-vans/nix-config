@@ -96,6 +96,7 @@
         apm = pkgs.callPackage ./packages/apm.nix { };
         agent-desktop = pkgs.callPackage ./packages/agent-desktop.nix { };
         sem = pkgs.callPackage ./packages/sem.nix { };
+        slack-agent-connector = pkgs.callPackage ./packages/slack-agent-connector.nix { };
       };
       formatter.${system} = pkgs.writeShellApplication {
         name = "nixfmt-all";

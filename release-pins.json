@@ -54,6 +54,12 @@
     "hash": "sha256-ZZSUDZxIYoGH40gjZ+eva2/RN/5qhwCuyi9aVTVanEA=",
     "licenseHash": "sha256-AXPQ/A6jilEk6cx+6p2wGhQUHOEkBQjrSX9wE5T+Ses="
   },
+  "slack-agent-connector": {
+    "version": "0.3.1",
+    "rev": "93ebec94657df4d4665b0ee1beb77a28414b365e",
+    "hash": "sha256-6u37yXwo/icP+XINLzu/Q78wyVRcekmIkSseP+86YrU=",
+    "npmDepsHash": "sha256-oBWReVjhpljByLPWHIZJoqi+y1UTXofdXIdEPebv2ug="
+  },
   "tern": {
     "version": "1.0.5",
     "buildId": "20261227-063741-84aa050",
