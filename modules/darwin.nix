@@ -89,6 +89,7 @@ in
     casks = [
       "brave-browser"
       "chatgpt"
+      "removemacai" # Apply separately with make apple-intelligence-off.
       "session-manager-plugin"
       "tailscale-app"
       "karabiner-elements"
