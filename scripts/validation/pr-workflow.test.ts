@@ -102,7 +102,7 @@ function session() {
 }
 
 for (const state of ["MERGED", "CLOSED"]) {
-  test(`monitor ${state} removes only the matching PR's local state, including re-review records`, async () => {
+  test(`monitor ${state} ${state === "MERGED" ? "purges matching delivery data" : "preserves delivery data for reopening"}`, async () => {
     const omp = session();
     const share = (await omp.run("share")).details!;
     await omp.run("record_delivery", { ticket: share.ticket, channel, ts });
@@ -122,8 +122,18 @@ for (const state of ["MERGED", "CLOSED"]) {
     expect(JSON.parse(await readFile(join(dir, "7", `${reviewHead}.receipt.json`), "utf8")).channel).toBe(channel);
     await omp.report(report);
     await omp.report(report);
-    await expect(readFile(join(dir, "7", "opened.receipt.json"))).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(readFile(join(dir, "7", `${reviewHead}.claim.json`))).rejects.toMatchObject({ code: "ENOENT" });
+    if (state === "MERGED") {
+      await expect(readFile(join(dir, "7", "opened.receipt.json"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(join(dir, "7", `${reviewHead}.claim.json`))).rejects.toMatchObject({ code: "ENOENT" });
+      // A separate session can still have an OPEN observation when cleanup runs.
+      expect((await session().run("share")).content[0].text).toContain("PR is merged");
+    } else {
+      omp.remote.url = prUrl;
+      expect((await omp.run("share")).content[0].text).toContain("Already sent");
+      expect(JSON.parse(await readFile(join(dir, "7", "opened.receipt.json"), "utf8")).ts).toBe(ts);
+      expect(JSON.parse(await readFile(join(dir, "7", `${reviewHead}.receipt.json`), "utf8")).channel).toBe(channel);
+    }
+    omp.remote.url = other;
     expect((await omp.run("share", { prUrl: other })).content[0].text).toContain("already reserved");
     expect(JSON.parse(await readFile(process.env[configKey]!, "utf8"))["example/repo"].channel).toBe(channel);
   });
@@ -147,10 +157,10 @@ test("manual flush cleans terminal reports only, including mixed flush-all resul
   expect(JSON.parse(await claim(7)).channel).toBe(channel);
   await omp.event({ ...flush, content: [{ type: "text", text: `${merged}\n\nexample/repo#8: flush failed\n\n${report(9, "CLOSED")}` }] });
   await expect(claim(7)).rejects.toMatchObject({ code: "ENOENT" });
-  await expect(claim(9)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(JSON.parse(await claim(9)).channel).toBe(channel);
   expect(JSON.parse(await claim(8)).channel).toBe(channel);
   await omp.event({ toolName: "bash", input: { command: "pr_monitor flush --pr example/repo#8" },
-    content: [{ type: "text", text: report(8, "CLOSED") }] });
+    content: [{ type: "text", text: report(8, "MERGED") }] });
   await expect(claim(8)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
