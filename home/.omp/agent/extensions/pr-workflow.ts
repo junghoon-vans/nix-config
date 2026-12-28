@@ -561,7 +561,8 @@ ${org ? "" : `<label>Routing <select name="mode">
         if (/^gh[ \t]+pr[ \t]+create(?:[ \t]|$)/.test(command)) {
           // Only accept direct calls with a canonical PR URL, not scripts or pipelines.
           // Ignore shell operators inside literal arguments, but reject expansions and dynamic commands.
-          const argumentsText = command.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\`$])*"/g, "arg");
+          // Consume comments before quote masking can swallow their terminating newline.
+          const argumentsText = command.replace(/(?<=[ \t\n])#[^\r\n]*|'[^']*'|"(?:\\[\s\S]|[^"\\`$])*"/g, "arg");
           if (/[;&|<>()`$'"\r\n\\]/.test(argumentsText)) return;
           pr = pullRequest(text.text.trim());
           if (!pr || !(await routeFor(pr))) return;

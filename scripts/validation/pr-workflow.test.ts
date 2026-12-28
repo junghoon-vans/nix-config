@@ -212,6 +212,7 @@ test("detects successful standalone gh PR creation without accepting drafts or u
   await notify(command, `${prUrl}\nnot a receipt`);
   await notify(command, prUrl, true);
   await notify('gh pr create --title "$(echo dynamic)" --body "Summary"');
+  await notify(`${command} # '\necho '\nhttps://example.test'`);
   expect(omp.messages).toEqual([]);
   await notify(command, `${prUrl}\n`);
   await notify(`gh pr create --title "Fix A & B" --body '### Summary\n- Fix A | B\n- Keep the existing behavior'`);
