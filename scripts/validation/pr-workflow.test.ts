@@ -462,10 +462,14 @@ test("reload hands off an unstarted job even beside a malformed marker", async (
   });
   const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
   await writeFile(join(dir, `${"0".repeat(40)}.rereview.json`), "{");
+  const damagedHead = "1".repeat(40);
+  await writeFile(join(dir, `${damagedHead}.rereview.json`), JSON.stringify({ status: "pending", replyUrl: `${prUrl}#discussion_r123` }));
+  await writeFile(join(dir, `${damagedHead}.claim.json`), "{");
   await outgoing.shutdown();
   const replacement = session();
   await replacement.restart();
   expect(replacement.warnings).toContain(`Ignoring malformed Slack re-review record for ${prUrl} at ${"0".repeat(40)}.`);
+  expect(replacement.warnings).toContain(`Could not inspect Slack re-review for ${prUrl} at ${damagedHead}; do not resend until reconciled.`);
   expect(replacement.messages).toHaveLength(1);
   const claim = await replacement.raw("request_rereview", { headSha: openHead });
   expect(claim.details?.threadTs).toBe(ts);

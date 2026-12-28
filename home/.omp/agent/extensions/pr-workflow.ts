@@ -586,6 +586,8 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           await replaceRereviewJob(path, { ...queued, owner });
           if (promptInstructions) promptInstructions.push(rereviewInstruction(pr, head, queued.replyUrl));
           else scheduleRereview(pr, head, queued.replyUrl);
+        }).catch(() => {
+          ctx.ui.notify(`Could not inspect Slack re-review for ${pr.url} at ${head}; do not resend until reconciled.`, "warning");
         });
       }
     } catch (error) {
