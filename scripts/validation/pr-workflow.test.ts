@@ -341,6 +341,21 @@ test("replaces a lost unstarted share at a new head without reviving a started t
   expect((await retry.raw("share")).details).toBeUndefined();
 });
 
+test("recovers an interrupted replacement without starting the old ticket", async () => {
+  const omp = session();
+  const { ticket } = (await omp.raw("share")).details!;
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+  await mkdir(join(dir, `opened.${ticket.split("/").at(-1)}.started`));
+  const retry = session();
+  retry.remote.headRefOid = reviewHead;
+  const newTicket = (await retry.raw("share")).details!.ticket;
+  expect(newTicket).not.toBe(ticket);
+  expect((await session().raw("begin_delivery", { ticket })).content[0].text).toContain("not active");
+  expect((await retry.raw("share")).details?.ticket).toBe(newTicket);
+  expect((await retry.raw("begin_delivery", { ticket: newTicket })).content[0].text).toContain("send once now");
+  expect((await retry.raw("share")).details).toBeUndefined();
+});
+
 test("does not claim drafts or post to a replacement channel; definite non-delivery can be retried", async () => {
   const omp = session();
   omp.remote.isDraft = true;

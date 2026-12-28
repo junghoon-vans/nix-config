@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -47,6 +47,25 @@ async function readJson<T>(path: string): Promise<T | undefined> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+}
+
+function decisionPath(dir: string, slot: string, claim: Claim): string {
+  const id = claim.ticket.split("/").at(-1);
+  if (!id || !/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid delivery ticket.");
+  return join(dir, `${slot}.${id}.started`);
+}
+
+async function activeClaim(dir: string, slot: string, path: string) {
+  let claim = await readJson<Claim>(path);
+  while (claim?.prepared) {
+    const decision = decisionPath(dir, slot, claim);
+    const marker = await stat(decision, { throwIfNoEntry: false });
+    if (!marker?.isDirectory()) return { claim, decision, marker };
+    const next = await readJson<Claim>(join(decision, "next.json"));
+    if (!next) return { claim, decision, marker };
+    claim = next;
+  }
+  return { claim, decision: undefined, marker: undefined };
 }
 
 async function readRoutes(path: string): Promise<Routes> {
@@ -658,29 +677,33 @@ ${org ? "" : `<label>Routing <select name="mode">
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
             const receipt = await readJson<Receipt>(join(dir, `${slot}.receipt.json`));
             if (receipt) return result("Already sent; do not send again.");
-            const pending = await readJson<Claim>(claimPath);
+            const { claim: pending, decision, marker } = await activeClaim(dir, slot, claimPath);
             const blocked = "Delivery already reserved; do not resend until reconciled.";
-            if (!pending?.prepared || pending.channel !== channel ||
+            if (!pending?.prepared || !decision || marker?.isFile() || pending.channel !== channel ||
                 pending.threadTs !== threadTs || pending.workspace !== workspace || pending.transport !== transport) {
               return result(blocked);
             }
-            const decision = join(dir, `${slot}.${pending.ticket.split("/").at(-1)}.started`);
-            if (pending.head === head) {
-              if (await stat(decision, { throwIfNoEntry: false })) return result(blocked);
+            if (pending.head === head && !marker) {
               claim = pending;
             } else {
               // The old ticket can either start or be superseded, never both.
+              try {
+                await mkdir(decision, { mode: 0o700 });
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+                if (!(await stat(decision, { throwIfNoEntry: false }))?.isDirectory()) return result(blocked);
+              }
+              // A superseded ticket cannot start. Publish its successor exactly
+              // once; another session can finish an interrupted publication.
               const replacement = `${claimPath}.${randomUUID()}.tmp`;
               await writeFile(replacement, JSON.stringify(claim), { flag: "wx", mode: 0o600 });
               try {
-                // A directory occupies the same exclusive path as a start file,
-                // without a window where it can look like an empty start file.
-                await mkdir(decision, { mode: 0o700 });
-                await rename(replacement, claimPath);
+                await link(replacement, join(decision, "next.json"));
               } catch (error) {
-                await unlink(replacement);
-                if ((error as NodeJS.ErrnoException).code === "EEXIST") return result(blocked);
+                if ((error as NodeJS.ErrnoException).code === "EEXIST") return result("Reservation changed; retry preparation.");
                 throw error;
+              } finally {
+                await unlink(replacement);
               }
             }
           }
@@ -703,11 +726,10 @@ ${org ? "" : `<label>Routing <select name="mode">
           }
           const claimPath = join(dir, `${match[3]}.claim.json`);
           const receiptPath = join(dir, `${match[3]}.receipt.json`);
-          const claim = await readJson<Claim>(claimPath);
+          const { claim, decision: started } = await activeClaim(dir, match[3], claimPath);
           if (claim?.ticket !== params.ticket) return result("Delivery ticket is not active.");
           if (await readJson<Receipt>(receiptPath)) return result("Delivery already recorded; do not send again.");
-          if (claim.prepared) {
-            const started = join(dir, `${match[3]}.${params.ticket.split("/").at(-1)}.started`);
+          if (started) {
             if (params.action === "begin_delivery") {
               try {
                 await writeFile(started, "", { flag: "wx", mode: 0o600 });
