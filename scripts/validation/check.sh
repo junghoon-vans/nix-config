@@ -37,7 +37,7 @@ done
 shellcheck --shell=bash "${bash_scripts[@]}"
 zsh -n home/.zshrc
 
-bun test scripts/validation/pr-workflow.test.ts
+bun test scripts/validation/pr-workflow.test.ts scripts/slack-review/publish.test.mjs
 python3 -B -m unittest discover -s scripts/validation -p 'test_*.py'
 python3 -B -m unittest discover -s scripts/nix -p 'test_*.py'
 python3 -B -m unittest discover -s scripts/karabiner -p 'test_*.py'

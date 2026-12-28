@@ -46,6 +46,15 @@ let
         --append-system-prompt ${../scripts/slack-review/review-prompt.md}
     '';
   };
+  publishGh = pkgs.writeShellApplication {
+    name = "slack-review-publish-gh";
+    text = ''
+      unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG
+      export GH_CONFIG_DIR="$HOME/.config/omp-slack-review/publish-gh"
+      export GH_PROMPT_DISABLED=1
+      exec ${lib.getExe pkgs.gh} "$@"
+    '';
+  };
   setup = pkgs.writeShellApplication {
     name = "omp-slack-review";
     text = ''
@@ -83,6 +92,8 @@ in
       EnvironmentVariables = {
         HOME = home;
         PATH = "${worker}/bin:/usr/bin:/bin";
+        SLACK_REVIEW_PUBLISH_CONFIG = "${home}/.config/omp-slack-review/config.json";
+        SLACK_REVIEW_GH = lib.getExe publishGh;
       };
       Umask = 63; # 077 octal: keep receiver state and logs private.
       RunAtLoad = true;
