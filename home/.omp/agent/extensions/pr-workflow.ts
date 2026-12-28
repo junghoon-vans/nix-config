@@ -556,7 +556,11 @@ ${org ? "" : `<label>Routing <select name="mode">
         const command = event.input.command.trim();
         if (/^gh[ \t]+pr[ \t]+create(?:[ \t]|$)/.test(command)) {
           // Only accept direct calls with a canonical PR URL, not scripts or pipelines.
-          if (/[;&|<>`$\r\n\\]/.test(command) || /(?:^|\s)(?:-d|--draft)(?:[=\s]|$)/.test(command)) return;
+          // Ignore shell operators inside literal arguments, but reject expansions and dynamic commands.
+          const argumentsText = command.replace(/'[^']*'|"[^"\\`$]*"/g, quoted =>
+            /^["'](?:-d|--draft(?:=.*)?)["']$/.test(quoted) ? quoted.slice(1, -1) : "arg");
+          if (/[;&|<>()`$'"\r\n\\]/.test(argumentsText) ||
+              /(?:^|\s)(?:-d|--draft)(?:[=\s]|$)/.test(argumentsText)) return;
           pr = pullRequest(text.text.trim());
         } else {
           const match = /^mcp-github\s+create_pull_request\s+([\w-]+)\s+([\w.-]+)\s/.exec(command);
