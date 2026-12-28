@@ -17,7 +17,6 @@ SPECS = {
     "gnomcp": ("gnoverse/gno-mcp", "v", "gno-mcp_darwin_arm64.tar.gz", False),
     "officecli": ("iOfficeAI/OfficeCLI", "v", "officecli-mac-arm64", False),
     "omp": ("can1357/oh-my-pi", "v", "omp-darwin-arm64", False),
-    "paseo": ("getpaseo/paseo", "v", "Paseo-{version}-arm64.dmg", False),
 }
 
 LOGI_PACKAGE = "logi-options-plus"

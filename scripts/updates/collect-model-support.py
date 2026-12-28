@@ -14,7 +14,6 @@ import json
 from pathlib import Path
 import re
 import codex_discovery
-import paseo_support
 import urllib.error
 import urllib.request
 
@@ -337,23 +336,6 @@ def collect(root, fixture_dir=None, include_codex_discovery=False):
             evidence["errors"].append(message)
             if row is not None:
                 row["error"] = message
-    omp = next((row for row in evidence["sources"] if row["client"] == "omp"), None)
-    try:
-        if omp is None or omp.get("error"):
-            raise ValueError("pinned external OMP support evidence unavailable")
-        if fixture_dir is None:
-            paseo = paseo_support.collect(root, fetch)
-        else:
-            paseo = {
-                "provider": PROVIDER, "client": "paseo", "revision": "NONPRODUCTION",
-                "pin_revision": "NONPRODUCTION", "kind": "nonproduction-fixture",
-                "role": "support", "url": fixture_dir.resolve().as_uri(),
-            }
-        paseo["omp_revision"] = omp["revision"]
-        paseo["models"] = list(omp["models"])
-        evidence["sources"].append(paseo)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        evidence["errors"].append(f"paseo: static transport unavailable or ambiguous: {error}")
     if include_codex_discovery:
         try:
             evidence["codex_discovery"] = codex_discovery.collect(

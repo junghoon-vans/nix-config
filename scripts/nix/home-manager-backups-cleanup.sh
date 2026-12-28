@@ -26,7 +26,6 @@ search_roots=(
     "$HOME/.config"
     "$HOME/.local"
     "$HOME/.omp"
-    "$HOME/.paseo"
     "$HOME/Library/Application Support/Zed/extensions/installed"
 )
 

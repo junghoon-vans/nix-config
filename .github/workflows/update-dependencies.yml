@@ -69,8 +69,6 @@ jobs:
             runner: macos-15
           - package: omp
             runner: ubuntu-latest
-          - package: paseo
-            runner: ubuntu-latest
     steps:
       - name: Create repository-scoped update token
         id: app-token
@@ -275,40 +273,6 @@ jobs:
             "Automated exact-version npm MCP update from the registry latest tags. Prerelease pins, disabled servers, remote services, and unsupported launch commands remain unchanged. MCP inspection runs on the changed configuration; findings are advisory. Trusted CI updates request SQUASH auto-merge after required validation. Activation remains manual." \
             home/.omp/agent/mcp.json
 
-  paseo-plugins:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Create repository-scoped update token
-        id: app-token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.DEPENDENCY_UPDATES_APP_CLIENT_ID }}
-          private-key: ${{ secrets.DEPENDENCY_UPDATES_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - name: Test Paseo plugin update logic
-        run: python3 -B -m unittest discover -s scripts/updates -p 'test_update_paseo_plugins.py'
-      - name: Resolve Paseo plugin metadata and update pins
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: python3 -B scripts/updates/update-paseo-plugins.py --body-file "$RUNNER_TEMP/paseo-plugins-update.md"
-      - name: Open Paseo plugin update pull request
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GH_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-        run: |
-          body="$(cat "$RUNNER_TEMP/paseo-plugins-update.md")"
-          scripts/updates/open-update-pr.sh \
-            automation/update-paseo-plugins \
-            "$body" \
-            modules/paseo-plugins.json
-
   tern-plugins:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -344,7 +308,7 @@ jobs:
 
   updater-results:
     if: always()
-    needs: [homebrew, fixed-releases, gno, hermes, tagged-skills, npm-mcps, paseo-plugins, tern-plugins]
+    needs: [homebrew, fixed-releases, gno, hermes, tagged-skills, npm-mcps, tern-plugins]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

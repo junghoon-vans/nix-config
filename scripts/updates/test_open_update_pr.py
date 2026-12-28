@@ -10,18 +10,15 @@ import json
 
 
 HELPER = Path(__file__).resolve().with_name("open-update-pr.sh")
-BRANCH = "automation/update-paseo-plugins"
-TARGET = "modules/paseo-plugins.json"
+BRANCH = "automation/update-omp"
+TARGET = "release-pins.json"
 
 
-def plugin_source(revision):
-    return json.dumps({"example": {"repository": "owner/plugin", "revision": revision, "hash": "sha256-test"}})
-
-
-def grouped_plugin_source(revision):
-    plugins = json.loads(plugin_source(revision))
-    plugins["unchanged"] = {"repository": "owner/other", "revision": "same", "hash": "same"}
-    return json.dumps(plugins)
+def release_source(version):
+    return json.dumps({
+        "omp": {"version": version, "hash": "sha256-test"},
+        "bun": {"version": "1.0.0", "hash": "sha256-unchanged"},
+    })
 
 MOCK_GH = """#!/bin/sh
 set -eu
@@ -92,8 +89,7 @@ class OpenUpdatePRTests(unittest.TestCase):
         self.git(self.repo, "config", "user.name", "Test User")
         self.git(self.repo, "config", "user.email", "test@example.invalid")
         target = self.repo / TARGET
-        target.parent.mkdir(parents=True)
-        target.write_text(grouped_plugin_source("old"))
+        target.write_text(release_source("old"))
         self.git(self.repo, "add", TARGET)
         self.git(self.repo, "commit", "-m", "initial")
         self.git(self.repo, "remote", "add", "origin", str(self.origin))
@@ -135,34 +131,34 @@ class OpenUpdatePRTests(unittest.TestCase):
         self.assertEqual(self.git(self.repo, "branch", "--list", BRANCH), "")
 
     def test_task_branch_dispatch_previews_without_publishing(self):
-        (self.repo / TARGET).write_text(grouped_plugin_source("new"))
+        (self.repo / TARGET).write_text(release_source("new"))
         head = self.git(self.repo, "rev-parse", "HEAD")
         result = self.run_helper(self.helper_env(
             GITHUB_EVENT_NAME="workflow_dispatch",
             GITHUB_REF="refs/heads/fix/updater",
         ))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("revision: new", result.stdout)
+        self.assertIn("version: new", result.stdout)
         self.assertFalse(self.gh_log.exists())
         self.assertEqual(self.git(self.repo, "rev-parse", "HEAD"), head)
         self.assertEqual(self.git(self.root, f"--git-dir={self.origin}", "branch", "--list", BRANCH), "")
 
     def test_new_pr_body_preserves_context_and_contains_before_after_pins(self):
-        (self.repo / TARGET).write_text(grouped_plugin_source("new"))
+        (self.repo / TARGET).write_text(release_source("new"))
         result = self.run_helper(self.helper_env(GH_APP_SLUG="dependency-updates"))
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.gh_log.read_text()
         self.assertIn("pr create --base main", calls)
         self.assertIn("automated update", calls)
-        self.assertIn("revision: old", calls)
-        self.assertIn("revision: new", calls)
-        self.assertIn("https://github.com/owner/plugin/compare/old...new", calls)
-        self.assertIn("--title chore(deps): update example --body", calls)
-        self.assertNotIn("| unchanged |", calls)
-        self.assertEqual(self.git(self.repo, "log", "-1", "--format=%s"), "chore(deps): update example")
+        self.assertIn("version: old", calls)
+        self.assertIn("version: new", calls)
+        self.assertIn("https://github.com/can1357/oh-my-pi/compare/vold...vnew", calls)
+        self.assertIn("--title chore(deps): update omp --body", calls)
+        self.assertNotIn("| bun |", calls)
+        self.assertEqual(self.git(self.repo, "log", "-1", "--format=%s"), "chore(deps): update omp")
 
     def test_manual_review_pr_opens_without_enabling_automerge(self):
-        (self.repo / TARGET).write_text(grouped_plugin_source("new"))
+        (self.repo / TARGET).write_text(release_source("new"))
         env = self.helper_env(GH_APP_SLUG="dependency-updates")
         result = self.run_helper(env, "--no-auto-merge")
 
@@ -181,7 +177,7 @@ class OpenUpdatePRTests(unittest.TestCase):
     def test_existing_remote_branch_updates_open_pr_without_creating_another(self):
         target = self.repo / TARGET
         self.git(self.repo, "switch", "-c", BRANCH)
-        target.write_text(grouped_plugin_source("previous-update"))
+        target.write_text(release_source("previous-update"))
         self.git(self.repo, "add", TARGET)
         self.git(self.repo, "commit", "-m", "previous update")
         self.git(self.repo, "push", "--set-upstream", "origin", BRANCH)
@@ -194,7 +190,7 @@ class OpenUpdatePRTests(unittest.TestCase):
         previous_remote_commit = self.git(
             self.root, f"--git-dir={self.origin}", "rev-parse", f"refs/heads/{BRANCH}",
         )
-        target.write_text(grouped_plugin_source("current-update"))
+        target.write_text(release_source("current-update"))
 
         result = self.run_helper(self.helper_env(GH_APP_SLUG="dependency-updates", GH_PR_COUNT="1"))
 
@@ -209,25 +205,25 @@ class OpenUpdatePRTests(unittest.TestCase):
         updated_source = self.git(
             self.root, f"--git-dir={self.origin}", "show", f"refs/heads/{BRANCH}:{TARGET}",
         )
-        self.assertEqual(json.loads(updated_source)["example"]["revision"], "current-update")
+        self.assertEqual(json.loads(updated_source)["omp"]["version"], "current-update")
         creation = self.gh_log.read_text()
-        self.assertIn("| example |", creation)
-        self.assertIn("revision: old", creation)
-        self.assertIn("revision: current-update", creation)
-        self.assertIn("--title chore(deps): update example --body", creation)
-        self.assertNotIn("| unchanged |", creation)
+        self.assertIn("| omp |", creation)
+        self.assertIn("version: old", creation)
+        self.assertIn("version: current-update", creation)
+        self.assertIn("--title chore(deps): update omp --body", creation)
+        self.assertNotIn("| bun |", creation)
 
     def test_deleted_remote_branch_with_stale_tracking_ref_can_be_recreated(self):
         self.git(self.repo, "push", "origin", f"HEAD:refs/heads/{BRANCH}")
         self.git(self.repo, "fetch", "origin")
         self.git(self.root, f"--git-dir={self.origin}", "update-ref", "-d", f"refs/heads/{BRANCH}")
-        (self.repo / TARGET).write_text(grouped_plugin_source("current-update"))
+        (self.repo / TARGET).write_text(release_source("current-update"))
 
         result = self.run_helper(self.helper_env(GH_APP_SLUG="dependency-updates"))
 
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.git(self.root, f"--git-dir={self.origin}", "show", f"{BRANCH}:{TARGET}")
-        self.assertEqual(json.loads(source)["example"]["revision"], "current-update")
+        self.assertEqual(json.loads(source)["omp"]["version"], "current-update")
 
     def test_remote_advance_since_checkout_can_be_refreshed(self):
         self.git(self.repo, "push", "origin", f"HEAD:refs/heads/{BRANCH}")
@@ -236,13 +232,13 @@ class OpenUpdatePRTests(unittest.TestCase):
         advanced = self.git(self.repo, "rev-parse", "HEAD")
         self.git(self.root, f"--git-dir={self.origin}", "fetch", str(self.repo), "HEAD")
         self.git(self.root, f"--git-dir={self.origin}", "update-ref", f"refs/heads/{BRANCH}", advanced)
-        (self.repo / TARGET).write_text(grouped_plugin_source("current-update"))
+        (self.repo / TARGET).write_text(release_source("current-update"))
 
         result = self.run_helper(self.helper_env(GH_APP_SLUG="dependency-updates", GH_PR_COUNT="1"))
 
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.git(self.root, f"--git-dir={self.origin}", "show", f"{BRANCH}:{TARGET}")
-        self.assertEqual(json.loads(source)["example"]["revision"], "current-update")
+        self.assertEqual(json.loads(source)["omp"]["version"], "current-update")
 
     def test_concurrent_change_after_lease_snapshot_is_not_overwritten(self):
         initial = self.git(self.repo, "rev-parse", "HEAD")
@@ -256,7 +252,7 @@ class OpenUpdatePRTests(unittest.TestCase):
             f"git --git-dir='{self.origin}' update-ref 'refs/heads/{BRANCH}' '{competing}'\n"
         )
         hook.chmod(0o755)
-        (self.repo / TARGET).write_text(grouped_plugin_source("current-update"))
+        (self.repo / TARGET).write_text(release_source("current-update"))
 
         result = self.run_helper(self.helper_env(GH_APP_SLUG="dependency-updates"))
 
@@ -269,22 +265,22 @@ class OpenUpdatePRTests(unittest.TestCase):
         self.assertNotIn("pr edit", self.gh_log.read_text())
 
     def test_formatting_only_change_stops_before_github_or_branch_mutation(self):
-        (self.repo / TARGET).write_text(grouped_plugin_source("old") + "\n")
+        (self.repo / TARGET).write_text(release_source("old") + "\n")
         result = self.run_helper(self.helper_env(GH_APP_SLUG="dependency-updates"))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No dependency changes", result.stderr)
+        self.assertIn("no reportable dependency metadata", result.stderr)
         self.assertFalse(self.gh_log.exists())
         self.assertEqual(self.git(self.repo, "branch", "--show-current"), "main")
 
     def test_held_open_pr_preserves_repair_branch_and_does_not_publish(self):
         self.git(self.repo, "switch", "-c", BRANCH)
-        (self.repo / TARGET).write_text(grouped_plugin_source("repaired"))
+        (self.repo / TARGET).write_text(release_source("repaired"))
         self.git(self.repo, "add", TARGET)
         self.git(self.repo, "commit", "-m", "manual CI repair")
         repaired = self.git(self.repo, "rev-parse", "HEAD")
         self.git(self.repo, "push", "origin", BRANCH)
         self.git(self.repo, "switch", "main")
-        (self.repo / TARGET).write_text(grouped_plugin_source("new-upstream"))
+        (self.repo / TARGET).write_text(release_source("new-upstream"))
 
         result = self.run_helper(self.helper_env(
             GH_APP_SLUG="dependency-updates", GH_PR_HELD="true", GH_PR_COUNT="1",
@@ -302,7 +298,7 @@ class OpenUpdatePRTests(unittest.TestCase):
         self.assertFalse((self.root / "mutations.jsonl").exists())
 
     def test_unreadable_hold_status_never_publishes_update(self):
-        (self.repo / TARGET).write_text(grouped_plugin_source("new-upstream"))
+        (self.repo / TARGET).write_text(release_source("new-upstream"))
         result = self.run_helper(self.helper_env(GH_APP_SLUG="dependency-updates", GH_PR_HELD="invalid"))
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.git(self.repo, "branch", "--show-current"), "main")
@@ -311,7 +307,7 @@ class OpenUpdatePRTests(unittest.TestCase):
         )
 
     def test_github_api_failure_stops_before_branch_or_push(self):
-        (self.repo / TARGET).write_text(plugin_source("changed"))
+        (self.repo / TARGET).write_text(release_source("changed"))
 
         result = self.run_helper(
             self.helper_env(GH_APP_SLUG="dependency-updates", GH_FAIL_API="1"),

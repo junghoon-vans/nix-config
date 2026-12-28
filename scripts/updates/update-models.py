@@ -9,13 +9,12 @@ import subprocess
 from pathlib import Path
 
 import codex_discovery
-import paseo_support
 import yaml
 
 MAX_EVIDENCE_AGE = timedelta(hours=48)
 MAX_FUTURE_SKEW = timedelta(minutes=5)
 OPENAI_PROVIDER = "openai-codex"
-CLIENTS = {"omp", "hermes", "paseo"}
+CLIENTS = {"omp", "hermes"}
 UNSTABLE_SUFFIXES = {
     "alpha", "beta", "experimental", "exp", "latest", "premium", "preview", "unstable",
 }
@@ -25,14 +24,13 @@ MODEL_PATTERNS = (
 )
 TARGETS = {
     "omp": "home/.omp/agent/config.yml",
-    "paseo": "home/.paseo/config.json",
     "hermes": "modules/hermes.nix",
 }
 
 
 class ModelReference:
     def __init__(self, path, location, start, end, value, model_id, prefix, suffix,
-                 client, encode, display_token=None, opt_in=False):
+                 client, encode, opt_in=False):
         self.path = path
         self.location = location
         self.start = start
@@ -43,7 +41,6 @@ class ModelReference:
         self.suffix = suffix
         self.client = client
         self.encode = encode
-        self.display_token = display_token
         self.opt_in = opt_in
 
     def replacement(self, model_id):
@@ -167,140 +164,6 @@ def _unique_object(pairs):
             raise ValueError(f"duplicate JSON key: {key}")
         result[key] = value
     return result
-
-
-def _json_tokens(text):
-    """Map JSON value paths to their exact source string-token spans."""
-    tokens = {}
-
-    def whitespace(position):
-        while position < len(text) and text[position] in " \t\r\n":
-            position += 1
-        return position
-
-    def string_token(position):
-        start = position
-        position += 1
-        while position < len(text):
-            if text[position] == "\\":
-                position += 2
-            elif text[position] == '"':
-                position += 1
-                return json.loads(text[start:position]), start, position
-            else:
-                position += 1
-        raise ValueError("unterminated JSON string")
-
-    def value(position, path):
-        position = whitespace(position)
-        if position >= len(text):
-            raise ValueError("unexpected end of JSON")
-        if text[position] == '"':
-            decoded, start, end = string_token(position)
-            tokens[path] = (decoded, start, end)
-            return end
-        if text[position] == "{":
-            position = whitespace(position + 1)
-            if text[position] == "}":
-                return position + 1
-            while True:
-                position = whitespace(position)
-                key, _key_start, key_end = string_token(position)
-                position = whitespace(key_end)
-                if position >= len(text) or text[position] != ":":
-                    raise ValueError("invalid JSON object")
-                position = value(position + 1, path + (key,))
-                position = whitespace(position)
-                if position < len(text) and text[position] == "}":
-                    return position + 1
-                if position >= len(text) or text[position] != ",":
-                    raise ValueError("invalid JSON object")
-                position += 1
-        if text[position] == "[":
-            position = whitespace(position + 1)
-            if text[position] == "]":
-                return position + 1
-            index = 0
-            while True:
-                position = value(position, path + (index,))
-                position = whitespace(position)
-                if position < len(text) and text[position] == "]":
-                    return position + 1
-                if position >= len(text) or text[position] != ",":
-                    raise ValueError("invalid JSON array")
-                position = whitespace(position + 1)
-                index += 1
-        start = position
-        while position < len(text) and text[position] not in ",]} \t\r\n":
-            position += 1
-        if position == start:
-            raise ValueError("invalid JSON value")
-        return position
-
-    value(0, ())
-    return tokens
-
-
-def _paseo_model_label(model_id):
-    family, _, suffix = model_id.removeprefix("gpt-").partition("-")
-    generation = f"GPT-{family}" if model_id.startswith("gpt-") else family
-    return f"{generation} {suffix.replace('-', ' ').upper()}" if suffix else generation
-
-
-def _collect_paseo_json(path, text):
-    try:
-        config = json.loads(text, object_pairs_hook=_unique_object)
-        tokens = _json_tokens(text)
-    except (json.JSONDecodeError, ValueError) as error:
-        raise ValueError(f"{path}: invalid JSON: {error}") from error
-    if not isinstance(config, dict):
-        raise ValueError(f"{path}: top-level JSON value must be an object")
-
-    paths = []
-    daemon = config.get("daemon", {})
-    profiles = daemon.get("agentProfiles", []) if isinstance(daemon, dict) else []
-    if isinstance(profiles, list):
-        for index, profile in enumerate(profiles):
-            if isinstance(profile, dict) and profile.get("provider") == "omp":
-                profile_id = profile.get("id", index)
-                paths.append((
-                    ("daemon", "agentProfiles", index, "model"),
-                    ("agentProfiles", str(profile_id), "model"),
-                    profile.get("model"),
-                    "name",
-                ))
-
-    agents = config.get("agents", {})
-    providers = agents.get("providers", {}) if isinstance(agents, dict) else {}
-    omp_provider = providers.get("omp", {}) if isinstance(providers, dict) else {}
-    additional_models = omp_provider.get("additionalModels", []) if isinstance(omp_provider, dict) else []
-    if isinstance(additional_models, list):
-        for index, model in enumerate(additional_models):
-            if isinstance(model, dict):
-                paths.append((
-                    ("agents", "providers", "omp", "additionalModels", index, "id"),
-                    ("additionalModels", str(index), "id"),
-                    model.get("id"),
-                    "label",
-                ))
-
-    references = []
-    for token_path, location, value, display_key in paths:
-        if not isinstance(value, str):
-            continue
-        parts = _reference_parts(value, "omp")
-        token = tokens.get(token_path)
-        if parts is None or token is None or token[0] != value:
-            continue
-        model_id, prefix, suffix = parts
-        _decoded, start, end = token
-        references.append(ModelReference(
-            path, location, start, end, value, model_id, prefix, suffix, "paseo",
-            lambda replacement: json.dumps(replacement, ensure_ascii=False),
-            display_token=tokens.get(token_path[:-1] + (display_key,)),
-            opt_in=location[0] == "agentProfiles",
-        ))
-    return references
 
 
 def _skip_nix_string_or_comment(text, position):
@@ -463,7 +326,6 @@ def _collect_references(root, text_overrides=None):
             texts[name] = path.read_text()
     references = []
     references.extend(_collect_omp_yaml(paths["omp"], texts["omp"]))
-    references.extend(_collect_paseo_json(paths["paseo"], texts["paseo"]))
     references.extend(_collect_hermes_nix(paths["hermes"], texts["hermes"]))
     return paths, texts, references
 
@@ -532,10 +394,7 @@ def validate_evidence(evidence, now=None):
         error = source.get("error")
         if error:
             source_errors.setdefault((source["client"], source["role"]), []).append(str(error))
-        normalized_source = {**source, "models": set(models)}
-        if source["client"] == "paseo":
-            normalized_source["_source_models"] = models
-        normalized.append(normalized_source)
+        normalized.append({**source, "models": set(models)})
     return timestamp, normalized, source_errors
 
 
@@ -551,7 +410,6 @@ def bind_pinned_sources(root, sources, test_only_fixtures=False):
     if (hermes["type"], hermes["owner"], hermes["repo"]) != ("github", "NousResearch", "hermes-agent"):
         raise ValueError("unsupported Hermes source pin")
     seen = set()
-    bound_sources = {}
     for source in sources:
         client = source["client"]
         if source.get("error"):
@@ -565,13 +423,6 @@ def bind_pinned_sources(root, sources, test_only_fixtures=False):
         if fixture:
             if not source["url"].startswith("file:"):
                 raise ValueError("fixture catalog requires a file URL")
-            bound_sources[client] = source
-            continue
-        if client == "paseo":
-            paseo_source = {key: value for key, value in source.items() if key != "_source_models"}
-            paseo_source["models"] = source["_source_models"]
-            paseo_support.validate_source(root, paseo_source)
-            bound_sources[client] = source
             continue
         if client not in expected:
             raise ValueError("unsupported static catalog identity")
@@ -608,17 +459,7 @@ def bind_pinned_sources(root, sources, test_only_fixtures=False):
             if (source.get("metadata_url") != f"https://raw.githubusercontent.com/{repo}/{revision}/agent/model_metadata.py"
                     or set(catalog_models) | set(metadata_models) != source["models"]):
                 raise ValueError("hermes: invalid Codex metadata provenance")
-        bound_sources[client] = source
 
-    paseo = bound_sources.get("paseo")
-    if paseo:
-        omp = bound_sources.get("omp")
-        if omp is None:
-            raise ValueError("paseo: no matching pinned OMP source")
-        if paseo.get("omp_revision") != omp["revision"]:
-            raise ValueError("paseo: transport evidence does not match OMP revision")
-        if not paseo["models"] <= omp["models"]:
-            raise ValueError("paseo: transport models are not a subset of OMP support")
 
 def _sources_for(sources, client, role):
     return [
@@ -727,14 +568,13 @@ def _check_support(references, support, support_gaps, sources, codex_source):
     warnings = []
     failures = []
     for reference in references:
-        clients = ("paseo", "omp") if reference.client == "paseo" else (reference.client,)
-        gaps = [(client, status) for client in clients
-                if (status := _status_for(reference.model_id, client, support, support_gaps))]
-        if not gaps:
+        client = reference.client
+        status = _status_for(reference.model_id, client, support, support_gaps)
+        if not status:
             continue
-        # Existing pinned OMP and (for Paseo) external transport proof must
-        # have succeeded; only absence of this exact ID is eligible.
-        if reference.opt_in and omp_dynamic and all(client in support for client in clients):
+        failures_for_reference = [(client, status)]
+        # A pinned static source must exist; only absence of this exact ID is eligible.
+        if reference.opt_in and omp_dynamic and client in support:
             if codex_models is None:
                 codex_models = set()
                 try:
@@ -753,9 +593,9 @@ def _check_support(references, support, support_gaps, sources, codex_source):
                 )
                 continue
             reason = discovery_error or "exact ID is not listed in the public Codex release catalogue"
-            gaps.append(("public Codex discovery", reason))
-        failures.extend(f"{reference.model_id} ({reference.client}, requires {client}): {status}"
-                        for client, status in gaps)
+            failures_for_reference.append(("public Codex discovery", reason))
+        failures.extend(f"{reference.model_id} ({client}, requires {required}): {status}"
+                        for required, status in failures_for_reference)
     if failures:
         raise ValueError("changed configured model IDs lack exact static support: " + "; ".join(failures))
     return warnings
@@ -763,7 +603,6 @@ def _check_support(references, support, support_gaps, sources, codex_source):
 
 def _updates_for(references, support, support_gaps, discovery, discovery_gaps):
     # A consumer owns its roles, not every other client using the same model ID.
-    # Paseo's external OMP transport still requires both pinned support sources.
     groups = {}
     for reference in references:
         base, _version, suffix = model_family(reference.model_id)
@@ -775,8 +614,7 @@ def _updates_for(references, support, support_gaps, discovery, discovery_gaps):
         current = ", ".join(sorted(current_ids))
         label = f"{consumer}: {current}"
         family = (base, max(model_family(model)[1] for model in current_ids), suffix)
-        clients = {"omp", "paseo"} if consumer == "paseo" else {consumer}
-        found_discovery = set.union(*(discovery.get(client, set()) for client in clients))
+        found_discovery = discovery.get(consumer, ())
         family_candidates = []
         for candidate in found_discovery:
             candidate_family = model_family(candidate)
@@ -788,11 +626,7 @@ def _updates_for(references, support, support_gaps, discovery, discovery_gaps):
         common_supported = [
             (version, candidate)
             for version, candidate in family_candidates
-            if all(
-                client in discovery and candidate in discovery[client]
-                and _status_for(candidate, client, support, support_gaps) is None
-                for client in clients
-            )
+            if _status_for(candidate, consumer, support, support_gaps) is None
         ]
         if not common_supported:
             # Other catalogs may discover a successor, but cannot authorize it
@@ -803,13 +637,10 @@ def _updates_for(references, support, support_gaps, discovery, discovery_gaps):
                     if candidate_family and (candidate_family[0], candidate_family[2]) == (base, suffix):
                         if candidate_family[1] > family[1]:
                             family_candidates.append((candidate_family[1], candidate))
-            missing_discovery = [
-                discovery_gaps.get(client, "no static discovery source")
-                for client in sorted(clients) if client not in discovery
-            ]
+            discovery_gap = discovery_gaps.get(consumer, "no static discovery source") if consumer not in discovery else None
             if not family_candidates:
-                if missing_discovery:
-                    blocked.append(f"{label}: successors blocked: {'; '.join(missing_discovery)}")
+                if discovery_gap:
+                    blocked.append(f"{label}: successors blocked: {discovery_gap}")
                 continue
 
             newest_version = max(version for version, _candidate in family_candidates)
@@ -818,23 +649,11 @@ def _updates_for(references, support, support_gaps, discovery, discovery_gaps):
                 blocked.append(f"{label}: ambiguous same-family successors at numeric version {newest_version}")
                 continue
             candidate = newest[0]
-            unsupported = []
-            for client in sorted(clients):
-                if client not in discovery:
-                    unsupported.append(
-                        f"{client}: {discovery_gaps.get(client, 'no static discovery source')}"
-                    )
-                    continue
-                if candidate not in discovery[client]:
-                    unsupported.append(f"{client}: not listed by static discovery source")
-                    continue
-                status = _status_for(candidate, client, support, support_gaps)
-                if status:
-                    unsupported.append(f"{client}: {status}")
-            if unsupported:
-                blocked.append(f"{label} → {candidate}: blocked by " + "; ".join(unsupported))
-            else:
-                blocked.append(f"{label}: no common supported same-family successor")
+            reason = discovery_gap or (
+                _status_for(candidate, consumer, support, support_gaps)
+                if candidate in found_discovery else "not listed by static discovery source"
+            )
+            blocked.append(f"{label} → {candidate}: blocked by {consumer}: {reason}")
             continue
 
         newest_version = max(version for version, _candidate in common_supported)
@@ -853,14 +672,6 @@ def _render_text(original, references, replacements):
         replacement = replacements.get((reference.client, reference.model_id))
         if replacement is not None:
             edits.add((reference.start, reference.end, reference.replacement(replacement)))
-            if reference.display_token is not None:
-                label, start, end = reference.display_token
-                parts = label.split(" · ")
-                old_label = _paseo_model_label(reference.model_id)
-                if old_label in parts:
-                    new_label = _paseo_model_label(replacement)
-                    label = " · ".join(new_label if part == old_label else part for part in parts)
-                    edits.add((start, end, reference.encode(label)))
     result = original
     previous_start = len(original) + 1
     for start, end, replacement in sorted(edits, reverse=True):
@@ -879,11 +690,10 @@ def _unsupported_current(references, support, support_gaps):
         if key in seen:
             continue
         seen.add(key)
-        clients = ("paseo", "omp") if reference.client == "paseo" else (reference.client,)
-        for client in clients:
-            status = _status_for(reference.model_id, client, support, support_gaps)
-            if status:
-                gaps.append(f"{reference.model_id} ({reference.client}, requires {client}): {status}")
+        client = reference.client
+        status = _status_for(reference.model_id, client, support, support_gaps)
+        if status:
+            gaps.append(f"{reference.model_id} ({client}, requires {client}): {status}")
     return gaps
 
 
@@ -927,8 +737,6 @@ def _report(root, sources, errors, references, support, support_gaps, replacemen
 
     report.extend(["Static support evidence sources:", ""])
     relevant_clients = {reference.client for reference in references}
-    if "paseo" in relevant_clients:
-        relevant_clients.add("omp")
     relevant_sources = [
         source for source in sources
         if source["provider"] == OPENAI_PROVIDER and source["client"] in relevant_clients
@@ -943,19 +751,6 @@ def _report(root, sources, errors, references, support, support_gaps, replacemen
             )
         if source["client"] == "hermes" and source["kind"] == "static-catalog+codex-metadata":
             details = f"; Codex OAuth metadata: {source['metadata_url']} (same pinned Hermes revision)"
-        if source["client"] == "paseo" and source["kind"] == "static-transport":
-            provenance = source["provenance"]
-            details = (
-                f"; release `{source['pin_revision']}`; DMG {provenance['artifact_url']} "
-                f"(Nix hash `{provenance['nix_hash']}`); "
-                f"release metadata {provenance['release_metadata_url']}"
-            )
-        if source["client"] == "paseo" and source.get("limitations"):
-            limitations = source["limitations"]
-            if isinstance(limitations, list) and all(isinstance(item, str) for item in limitations):
-                limitations = "; ".join(limitations)
-            if isinstance(limitations, str):
-                details += f"; limitations: {limitations}"
         report.append(
             f"- STATIC `{source['client']}` {source['role']} ({source['kind']}): {source['url']} "
             f"(pinned revision `{source['revision']}`){details}{suffix}"
@@ -994,8 +789,6 @@ def update(root, evidence_path, body_file, check=False, base_ref=None, now=None,
     if check and base_ref:
         relevant_references = _changed_references(root, references, base_references)
     required_clients = {reference.client for reference in references}
-    if "paseo" in required_clients:
-        required_clients.add("omp")
     support, support_gaps = _support_sets(sources, source_errors, required_clients)
     discovery, discovery_gaps = _discovery_sets(sources, source_errors, required_clients)
 

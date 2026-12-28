@@ -11,7 +11,6 @@ HELPER = Path(__file__).resolve().with_name("publish-model-update.sh")
 BRANCH = "automation/update-openai-models"
 MODEL_PATHS = (
     "home/.omp/agent/config.yml",
-    "home/.paseo/config.json",
     "modules/hermes.nix",
 )
 
@@ -149,7 +148,6 @@ class ModelUpdateWorkflowTests(unittest.TestCase):
             path.write_text(content)
 
         write(MODEL_PATHS[0], "modelRoles:\n  default: openai-codex/gpt-6-sol:high\n")
-        write(MODEL_PATHS[1], '{"daemon":{"agentProfiles":[{"id":"main","provider":"omp","model":"openai-codex/gpt-6-sol:low"}]}}')
         hermes = '''
 hermesConfig = yaml.generate "hermes-config.nix.yaml" {
   model = { provider = "openai-codex"; default = cfg.model; };
@@ -161,7 +159,7 @@ options.workstation.hermes = {
   model = lib.mkOption { default = "gpt-6-sol"; };
 };
 '''
-        write(MODEL_PATHS[2], hermes)
+        write(MODEL_PATHS[1], hermes)
         pins = '{"omp":{"version":"18.22.1","hash":"preserve"}}'
         write("release-pins.json", pins)
         write("flake.lock", json.dumps({"nodes": {"hermes-agent": {"locked": {
@@ -207,20 +205,18 @@ options.workstation.hermes = {
         self.assertEqual(check.returncode, 0, check.stderr)
         published = self.run_helper(self.helper_env())
         self.assertEqual(published.returncode, 0, published.stderr)
-        for path, effort in ((MODEL_PATHS[0], "high"), (MODEL_PATHS[1], "low")):
-            remote = self.git(self.root, f"--git-dir={self.origin}", "show", f"{BRANCH}:{path}")
-            self.assertIn(f"openai-codex/gpt-6.2-sol:{effort}", remote)
-            self.assertNotIn("gpt-6-sol:", remote)
+        remote_omp = self.git(self.root, f"--git-dir={self.origin}", "show", f"{BRANCH}:{MODEL_PATHS[0]}")
+        self.assertIn("openai-codex/gpt-6.2-sol:high", remote_omp)
+        self.assertNotIn("gpt-6-sol:", remote_omp)
         self.assertEqual(self.git(self.root, f"--git-dir={self.origin}", "show",
                                  f"{BRANCH}:release-pins.json"), pins)
         calls = self.gh_log.read_text()
         self.assertIn("pr create --base main --head " + BRANCH, calls)
         self.assertIn("NOT VERIFIED", calls)
         self.assertIn("`omp`: `gpt-6-sol` → `gpt-6.2-sol`", calls)
-        self.assertIn("`paseo`: `gpt-6-sol` → `gpt-6.2-sol`", calls)
         self.assertIn("`hermes`: `gpt-6-sol` → `gpt-6.2-sol`", calls)
         self.assertEqual(
-            self.git(self.root, f"--git-dir={self.origin}", "show", f"{BRANCH}:{MODEL_PATHS[2]}"),
+            self.git(self.root, f"--git-dir={self.origin}", "show", f"{BRANCH}:{MODEL_PATHS[1]}"),
             hermes.replace('default = "gpt-6-sol"', 'default = "gpt-6.2-sol"').strip(),
         )
         self.assertNotIn("auto-merge", calls.lower())

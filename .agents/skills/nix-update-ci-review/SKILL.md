@@ -6,7 +6,7 @@ description: >-
 
 # Nix update CI review
 
-Use this skill from the nix-config checkout for a recent-failure survey, a failed automation PR, a compatibility review before a bump, or a recurrence-prevention change. Use `omp-paseo-model-tuning` for model selection, `gh-fix-ci` for unrelated GitHub PR checks, and the repository activation procedure for live deployment.
+Use this skill from the nix-config checkout for a recent-failure survey, a failed automation PR, a compatibility review before a bump, or a recurrence-prevention change. Use `omp-model-tuning` for model selection, `gh-fix-ci` for unrelated GitHub PR checks, and the repository activation procedure for live deployment.
 
 - Treat scheduled update generation and candidate PR validation as separate gates. A green updater can publish a candidate whose PR checks fail; a failed matrix member does not invalidate unrelated candidates.
 - Judge the cause from the failing test or command, not the last error line. Nix cache warnings and aggregate failures can precede a deterministic runtime error.

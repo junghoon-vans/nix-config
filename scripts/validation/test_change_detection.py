@@ -20,9 +20,6 @@ class ConfigurationChangeDetection(unittest.TestCase):
             (["skills/local/SKILL.md"], "apm"),
             (["apm.yml", "apm.lock.yaml", "docs/skills.md"], "apm"),
             (["README.md", "docs/activation.md"], "static"),
-            (["home/.paseo/config.json"], "static"),
-            (["README.md", "home/.paseo/config.json"], "static"),
-            (["home/.paseo/config.json", "flake.lock"], "darwin"),
             (["docs/apps.md"], "darwin"),
             (["docs/skills.md", "README.md"], "darwin"),
             (["skills/local/SKILL.md", "modules/hermes.nix"], "darwin"),
@@ -108,10 +105,7 @@ class ConfigurationChangeDetection(unittest.TestCase):
                 check=True, capture_output=True, text=True,
             )
             outputs = dict(line.split("=", 1) for line in (root / "workflow-output").read_text().splitlines())
-            self.assertEqual(outputs, {
-                "profile": profile,
-                "paseo_config_changed": str("home/.paseo/config.json" in paths).lower(),
-            })
+            self.assertEqual(outputs, {"profile": profile})
 
 
 class RequiredValidationGate(unittest.TestCase):
