@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 
@@ -401,6 +401,25 @@ ${org ? "" : `<label>Routing <select name="mode">
   const lastReply = new Map<string, string>();
   let registry: { session: string; at: number; names: string[] } | undefined;
   let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
+  pi.on("message_end", async ({ message }, ctx) => {
+    if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted() || message.role !== "custom" ||
+        message.customType !== "pr-monitor" || typeof message.content !== "string") return;
+
+    // A manual stop or a failed poll is not a terminal PR state.
+    const report = /^\[PR Monitor\] \[([^\]]+)\]\((\S+)\) — "[^\n]*" — (MERGED|CLOSED)\n/.exec(message.content);
+    if (!report || !message.content.trimEnd().endsWith(`\n- Monitor stopped: PR ${report[3].toLowerCase()}`)) return;
+    const pr = pullRequest(report[2]);
+    if (!pr || report[1].toLowerCase() !== `${pr.repo}#${pr.number}`) return;
+
+    lastReply.delete(pr.url);
+    if (verified?.url === pr.url) verified = undefined;
+    try {
+      await rm(stateDirectory(pr), { recursive: true, force: true });
+    } catch {
+      ctx.ui.notify(`Could not remove local Slack delivery records for ${pr.url}.`, "warning");
+    }
+  });
+
   pi.on("tool_result", async (event, ctx) => {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
     if (event.toolName === "bash" && event.input.command === "o2ctl mcp list") {

@@ -53,12 +53,16 @@ function session() {
   const schema = { optional: () => ({ describe: () => ({}) }) };
   let execute: ((id: string, params: Record<string, string>, signal: undefined, update: undefined, ctx: typeof main) => Promise<ToolResult>) | undefined;
   let hook: ((event: HookInput, ctx: typeof main) => Promise<void>) | undefined;
+  let onMessage: ((event: { message: { role: string; customType: string; content: string } }, ctx: typeof main) => Promise<void>) | undefined;
   let setup: ((args: string, ctx: typeof main & { ui: SetupUI }) => Promise<void>) | undefined;
   prWorkflow({
     zod: { object: () => ({}), enum: () => schema, string: () => schema },
     registerTool: (tool: { execute: typeof execute }) => { execute = tool.execute; },
     registerCommand: (_name: string, command: { handler: typeof setup }) => { setup = command.handler; },
-    on: (_name: string, handler: typeof hook) => { hook = handler; },
+    on(name: string, handler: typeof hook | typeof onMessage) {
+      if (name === "tool_result") hook = handler as typeof hook;
+      if (name === "message_end") onMessage = handler as typeof onMessage;
+    },
     sendMessage: (message: { content: string }) => { messages.push(message.content); },
     getAllTools: () => mcpTools,
     exec: async (_command: string, args: string[]) => {
@@ -69,6 +73,10 @@ function session() {
   } as unknown as Parameters<typeof prWorkflow>[0]);
   return {
     remote, messages, mcpTools,
+    async report(content: string, customType = "pr-monitor", ctx = main) {
+      if (!onMessage) throw new Error("Missing message listener");
+      await onMessage({ message: { role: "custom", customType, content } }, ctx);
+    },
     async registry(text: string, details?: HookInput["details"]) {
       if (!hook) throw new Error("PR workflow hook is disabled");
       await hook({ toolName: "bash", input: { command: "o2ctl mcp list" }, isError: false,
@@ -91,6 +99,34 @@ function session() {
       }, ctx);
     },
   };
+}
+
+for (const state of ["MERGED", "CLOSED"]) {
+  test(`monitor ${state} removes only the matching PR's local state, including re-review records`, async () => {
+    const omp = session();
+    const share = (await omp.run("share")).details!;
+    await omp.run("record_delivery", { ticket: share.ticket, channel, ts });
+    omp.remote.headRefOid = reviewHead;
+    const reply = (await omp.run("request_rereview", { headSha: reviewHead })).details!;
+    await omp.run("record_delivery", { ticket: reply.ticket, channel, ts: "1735000000.100002" });
+    const other = prUrl.replace("/7", "/8");
+    omp.remote.url = other;
+    await omp.run("share", { prUrl: other });
+    const report = `[PR Monitor] [example/repo#7](${prUrl}) — "Test" — ${state}\n- CI: passing\n- Monitor stopped: PR ${state.toLowerCase()}`;
+    await omp.report(report, "unrelated");
+    await omp.report(report.replace("#7]", "#8]"));
+    await omp.report(report.replace(` — ${state}\n`, "\n"));
+    await omp.report(report.replace(`PR ${state.toLowerCase()}`, "consecutive poll failures"));
+    await omp.report(report, "pr-monitor", { ...main, isProjectTrusted: () => false });
+    const dir = join(scratch, "omp-pr-workflow", "example", "repo");
+    expect(JSON.parse(await readFile(join(dir, "7", `${reviewHead}.receipt.json`), "utf8")).channel).toBe(channel);
+    await omp.report(report);
+    await omp.report(report);
+    await expect(readFile(join(dir, "7", "opened.receipt.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(dir, "7", `${reviewHead}.claim.json`))).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await omp.run("share", { prUrl: other })).content[0].text).toContain("already reserved");
+    expect(JSON.parse(await readFile(process.env[configKey]!, "utf8"))["example/repo"].channel).toBe(channel);
+  });
 }
 
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
