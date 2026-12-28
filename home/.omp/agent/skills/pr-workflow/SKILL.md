@@ -24,6 +24,16 @@ Use only the approved Slack MCP sender, and honor `mcpServer` when the claim nam
 
 ### Ego Lite delivery
 
+#### Finding the thread reply editor
+
+Open the recorded parent permalink. Follow Slack's visible browser redirect, then verify the workspace, channel ID, parent message timestamp, and PR link. If the thread is not open, use **Reply to thread** (also shown as **Reply in thread** in some views) on that exact message.
+
+Do not conclude that Slack has no reply editor from a single accessibility snapshot. Wait for exactly one visible thread panel whose **parent message inside that panel** matches the recorded permalink or channel ID and parent timestamp. An open panel in the same channel or a matching message elsewhere on the page is not sufficient. Wait for that panel's one visible, editable composer. If the snapshot does not expose it, inspect the DOM read-only within the verified panel; the observed editor is `[contenteditable="true"]` with an accessible label beginning `Reply to thread in `. Never substitute the channel composer or an unlabeled hidden editor.
+
+Immediately before sending, re-identify the exact parent inside the panel and re-resolve its composer and Send control. Require one matching panel, one editor, and one Send control within it. Check the draft and exact mentions in that editor and verify **Also send to channel** is not selected. If anything is missing, ambiguous, or changed, do not send. After sending, verify the new reply in the thread and save its own permalink with the parent thread timestamp.
+
+Negative smoke check for changes to this procedure: leave the channel composer visible and open a different thread. With the intended parent absent from the open panel, verify the send preconditions reject both composers without typing or clicking Send. Then open the intended thread and verify only its scoped composer qualifies.
+
 Read the `ego-browser` skill and follow its version-specific guide. Use only the explicitly opted-in Slack workspace and the supplied `browserUrl`. If Slack shows an “open this link in your browser” redirect, use that observed control without switching browsers or opening the desktop app. Before submitting, verify the logged-in workspace and the exact channel, and for re-review verify the **parent message** and the **thread reply composer**. If login, approval, access, or target verification fails, stop and hand off; do not use network requests, hidden Slack endpoints, another browser, or another account to bypass the UI. Preserve any required user confirmation before sending.
 
 Post the literal message once and verify that Slack visibly displays the new post in the intended channel or thread. Use the posted message's own **Copy link** action, not the channel URL or parent link, and return that observed `permalink` to the main session for `record_delivery`. If the link is missing or fails receipt validation, the send is uncertain for automation purposes: do not retry.
