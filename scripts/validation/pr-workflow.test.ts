@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 type ToolResult = { content: { text: string }[]; details?: {
-  ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string;
+  ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string; hideLinkPreviews: boolean;
 } };
 type HookInput = {
   toolName: string; input: { op?: string; draft?: boolean; command?: string; owner?: string; repo?: string; action?: string; body?: string }; isError: boolean;
@@ -230,6 +230,56 @@ test("detects successful standalone gh PR creation without accepting drafts or u
   omp.remote.url = prUrl.replace("/example/repo/", "/Example/Repo/");
   await notify('gh pr create --title "--draft" --body "Summary"');
   expect(omp.messages).toEqual(Array(5).fill(`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`));
+});
+
+test("preview suppression is opt-in, inherited, and can be disabled by the repository", async () => {
+  const omp = session();
+  expect((await omp.run("share")).details?.hideLinkPreviews).toBe(false);
+  const path = process.env[configKey]!;
+  await writeFile(path, JSON.stringify({ "example/*": { channel, hideLinkPreviews: true } }));
+  const opening = (await omp.run("share")).details!;
+  expect(opening.hideLinkPreviews).toBe(true);
+  await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  omp.remote.headRefOid = reviewHead;
+  expect((await omp.run("request_rereview", { headSha: reviewHead })).details?.hideLinkPreviews).toBe(true);
+  await writeFile(path, JSON.stringify({
+    "example/*": { channel, hideLinkPreviews: true },
+    "example/repo": { hideLinkPreviews: false },
+  }));
+  expect((await omp.run("request_rereview", { headSha: reviewHead })).details?.hideLinkPreviews).toBe(false);
+});
+
+test("saving only the preview preference retains inherited routing", async () => {
+  const path = process.env[configKey]!;
+  const owner = { channel };
+  await writeFile(path, JSON.stringify({ "example/*": owner }));
+  const omp = session();
+  await omp.setup({
+    async formDialog() { return { data: { mode: "inherit", channel: "", previewMode: "hide" } }; },
+    async confirm() { throw new Error("No previous override to replace"); },
+    notify() {},
+  }, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+    "example/*": owner, "example/repo": { hideLinkPreviews: true },
+  });
+  expect((await omp.run("share")).details).toMatchObject({ channel, hideLinkPreviews: true });
+  await omp.setup({
+    async formDialog(html) {
+      expect(html).toContain('value="inherit" selected>Use organization default');
+      return { data: { mode: "inherit", channel: "", previewMode: "inherit" } };
+    },
+    async confirm() { return true; },
+    notify() {},
+  }, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/*": owner });
+  await omp.setup({
+    async formDialog(html) {
+      expect(html.match(/>Keep Slack defaults<\/option>/g)).toHaveLength(1);
+      return undefined;
+    },
+    async confirm() { return false; },
+    notify() {},
+  }, "org example");
 });
 
 test("detects a standalone gh create with a literal PR body on stdin, but not a command chain", async () => {
