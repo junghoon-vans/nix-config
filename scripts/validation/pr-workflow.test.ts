@@ -196,6 +196,24 @@ test("manual flush cleans terminal reports only, including mixed flush-all resul
   await expect(claim(8)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+test("detects successful standalone gh PR creation without accepting drafts or unrelated output", async () => {
+  const omp = session();
+  const command = 'gh pr create -R example/repo --title "Test PR" --body "Summary"';
+  const notify = (cmd: string, text = prUrl, isError = false) => omp.event({
+    toolName: "bash", input: { command: cmd }, content: [{ type: "text", text }], isError,
+  });
+  await notify(`${command} --draft`);
+  await notify(`${command} -d`);
+  await notify(`${command} | cat`);
+  await notify(`echo ${command}`);
+  await notify("gh pr view 7");
+  await notify(command, `${prUrl}\nnot a receipt`);
+  await notify(command, prUrl, true);
+  expect(omp.messages).toEqual([]);
+  await notify(command, `${prUrl}\n`);
+  expect(omp.messages).toEqual([`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`]);
+});
+
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
   const omp = session();
   const toolName = "mcp__github_create_pull_request";

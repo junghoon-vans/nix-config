@@ -553,10 +553,16 @@ ${org ? "" : `<label>Routing <select name="mode">
         if (pr?.number !== row[1]) return;
       } else if (event.toolName === "bash") {
         if (event.details?.exitCode || event.details?.outputIncomplete || text?.type !== "text") return;
-        // OMP can expose GitHub MCP as a shell command. Require its exact verb and JSON output.
-        const match = /^mcp-github\s+create_pull_request\s+([\w-]+)\s+([\w.-]+)\s/.exec(event.input.command);
-        if (!match || /(?:^|\s)--draft(?:\s|$)/.test(event.input.command)) return;
-        pr = createdByGitHubMcp(JSON.parse(text.text), match[1], match[2]);
+        const command = event.input.command.trim();
+        if (/^gh[ \t]+pr[ \t]+create(?:[ \t]|$)/.test(command)) {
+          // Only accept direct calls with a canonical PR URL, not scripts or pipelines.
+          if (/[;&|<>`$\r\n\\]/.test(command) || /(?:^|\s)(?:-d|--draft)(?:[=\s]|$)/.test(command)) return;
+          pr = pullRequest(text.text.trim());
+        } else {
+          const match = /^mcp-github\s+create_pull_request\s+([\w-]+)\s+([\w.-]+)\s/.exec(command);
+          if (!match || /(?:^|\s)--draft(?:\s|$)/.test(command)) return;
+          pr = createdByGitHubMcp(JSON.parse(text.text), match[1], match[2]);
+        }
       } else {
         const tool = pi.getAllTools().find(item => item.name === event.toolName);
         if (tool?.mcpServerName !== "github" || tool.mcpToolName !== "create_pull_request") return;
