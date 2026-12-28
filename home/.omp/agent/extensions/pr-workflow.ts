@@ -1,0 +1,703 @@
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { randomUUID } from "node:crypto";
+import { link, mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
+
+const prPattern = /^https:\/\/github\.com\/([\w][\w-]*\/[\w.-]+)\/pull\/([1-9]\d*)$/;
+const headPattern = /^[0-9a-f]{40}$/;
+const channelPattern = /^[CG][A-Z0-9]+$/;
+const timePattern = /^\d+\.\d{6}$/;
+const messageType = "nix-config.pr-workflow";
+const defaultTemplates = {
+  share: "PR for review: {{pr_url}}",
+  request_rereview: "Review feedback addressed. Please re-review: {{pr_url}}",
+};
+
+type PullRequest = { repo: string; number: string; url: string };
+type Claim = { ticket: string; channel: string; head: string; threadTs?: string; workspace?: string; transport: "mcp" | "ego"; prepared?: true };
+type Delivery = Claim & { prUrl: string; message: string; browserUrl?: string; mcpServer?: string };
+type Receipt = { channel: string; ts: string; head: string; workspace?: string; permalink?: string };
+type Template = string | { file: string };
+type Route = {
+  channel?: string;
+  workspace?: string;
+  mcpServer?: string;
+  egoFallback?: boolean;
+  mentions?: string[];
+  jiraBaseUrl?: string;
+  templates?: Partial<Record<keyof typeof defaultTemplates, Template>>;
+};
+type Routes = Record<string, Route | null>;
+
+function pullRequest(url: string): PullRequest | undefined {
+  const match = prPattern.exec(url);
+  if (!match) return;
+  const [, slug, number] = match;
+  if ([".", ".."].includes(slug.split("/")[1])) return;
+  const repo = slug.toLowerCase();
+  return { repo, number, url: `https://github.com/${repo}/pull/${number}` };
+}
+
+async function readJson<T>(path: string): Promise<T | undefined> {
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as T;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+function decisionPath(dir: string, slot: string, claim: Claim): string {
+  const id = claim.ticket.split("/").at(-1);
+  if (!id || !/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid delivery ticket.");
+  return join(dir, `${slot}.${id}.started`);
+}
+
+async function activeClaim(dir: string, slot: string, path: string) {
+  let claim = await readJson<Claim>(path);
+  while (claim?.prepared) {
+    const decision = decisionPath(dir, slot, claim);
+    const marker = await stat(decision, { throwIfNoEntry: false });
+    if (!marker?.isDirectory()) return { claim, decision, marker };
+    const next = await readJson<Claim>(join(decision, "next.json"));
+    if (!next) return { claim, decision, marker };
+    claim = next;
+  }
+  return { claim, decision: undefined, marker: undefined };
+}
+
+async function readRoutes(path: string): Promise<Routes> {
+  const routes = await readJson<Routes>(path);
+  if (routes === undefined) return {};
+  if (!routes || typeof routes !== "object" || Array.isArray(routes)) throw new Error("Expected a JSON object.");
+  return routes;
+}
+
+async function saveRoute(path: string, key: string, previous: Route | null | undefined, route: Route | null | undefined): Promise<boolean> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const lockPath = `${path}.lock`;
+  const lock = await open(lockPath, "wx", 0o600);
+  const temp = `${path}.${randomUUID()}.tmp`;
+  try {
+    const routes = await readRoutes(path);
+    if (JSON.stringify(routes[key]) !== JSON.stringify(previous)) return false;
+    if (route !== undefined) routes[key] = route;
+    else delete routes[key];
+    await writeFile(temp, `${JSON.stringify(routes, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+    await rename(temp, path);
+    return true;
+  } finally {
+    await lock.close();
+    await unlink(lockPath);
+    await unlink(temp).catch(error => {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    });
+  }
+}
+
+function slackChannel(input: string): string | undefined {
+  if (channelPattern.test(input)) return input;
+  const url = URL.parse(input);
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.port) return;
+  const match = url.hostname === "app.slack.com"
+    ? /^\/client\/[A-Z0-9]+\/([CG][A-Z0-9]+)\/?$/.exec(url.pathname)
+    : /^[a-z0-9-]+\.slack\.com$/.test(url.hostname)
+      ? /^\/archives\/([CG][A-Z0-9]+)(?:\/p\d+)?\/?$/.exec(url.pathname)
+      : null;
+  return match?.[1];
+}
+
+function slackWorkspace(input: string): string | undefined {
+  const url = URL.parse(input);
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.port ||
+      url.pathname !== "/" || url.search || url.hash || url.hostname === "app.slack.com" ||
+      !/^[a-z0-9-]+\.slack\.com$/.test(url.hostname)) return;
+  return url.origin;
+}
+
+function browserReceipt(claim: Claim, permalink: string): string | undefined {
+  const url = URL.parse(permalink);
+  if (!url || url.origin !== claim.workspace || url.username || url.password || url.hash) return;
+  const match = /^\/archives\/([CG][A-Z0-9]+)\/p(\d+)(\d{6})$/.exec(url.pathname);
+  if (!match || match[1] !== claim.channel || url.searchParams.get("thread_ts") !== (claim.threadTs ?? null) ||
+      (url.searchParams.has("cid") && url.searchParams.get("cid") !== claim.channel)) return;
+  return `${match[2]}.${match[3]}`;
+}
+
+function mcpRegistryNames(text: string): string[] | undefined {
+  // OMP appends shell notices after a blank line, separately from the registry table.
+  const table = text.trim().split(/\r?\n\r?\n/, 1)[0];
+  if (table === "No MCP servers") return [];
+  const names: string[] = [];
+  for (const row of table.split(/\r?\n/)) {
+    const match = /^(\S+)\s{2,}(?:config|mounted)\s{2,}(?:stdio|http|sse)\s{2,}\S+\s{2,}\d+ tools?(?:\s.*)?$/.exec(row);
+    if (!match) return;
+    names.push(match[1]);
+  }
+  return names;
+}
+
+function stateDirectory(pr: PullRequest): string {
+  return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "omp-pr-workflow", pr.repo, pr.number);
+}
+
+function templateField(template: Template | undefined): string {
+  return typeof template === "string" ? template : typeof template?.file === "string" ? `file: ${template.file}` : "";
+}
+
+function parseTemplateField(value: unknown): Template | undefined {
+  if (typeof value !== "string" || !value.trim()) return;
+  const text = value.trim();
+  const file = /^file:[ \t]*(.*)$/.exec(text);
+  return file ? { file: file[1].trim() } : text;
+}
+
+async function templateBody(configFile: string, template: unknown): Promise<string | undefined> {
+  if (typeof template === "string") return template;
+  if (!template || typeof template !== "object" || !("file" in template) || typeof template.file !== "string") return;
+  const file = template.file;
+  if (!file.startsWith("templates/") || !file.endsWith(".md") || /[\\\x00-\x1f]/.test(file) ||
+      file.split("/").some(part => !part || part === "." || part === "..")) return;
+  try {
+    const path = join(await realpath(dirname(configFile)), file);
+    if (await realpath(path) !== path) return;
+    const info = await stat(path);
+    if (info.isFile() && info.size <= 12000) return await readFile(path, "utf8");
+  } catch {
+    // Invalid or unreadable templates must never fall back to another message.
+  }
+}
+
+function resolveJiraLink(base: string | undefined, explicit: string | undefined, body = "", branch = ""): string | undefined {
+  const site = base === undefined ? undefined : URL.parse(base);
+  if (base !== undefined && (!site || site.protocol !== "https:" || site.username || site.password ||
+      site.search || site.hash)) return;
+  const prefix = site && `${site.origin}${site.pathname.replace(/\/+$/, "")}/browse/`;
+  if (explicit) {
+    const url = URL.parse(explicit);
+    if (!url || url.protocol !== "https:" || url.username || url.password || /[\s<>]/.test(explicit) ||
+        !/\/browse\/[A-Z][A-Z0-9_]*-\d+\/?$/i.test(url.pathname) || (prefix && !url.href.startsWith(prefix))) return;
+    return explicit;
+  }
+  const keys = new Set<string>();
+  for (const [link] of body.matchAll(/https:\/\/[^\s<>()\[\]"']+?\/browse\/[A-Z][A-Z0-9_]*-\d+\b/gi)) {
+    const url = URL.parse(link);
+    if (!url || url.username || url.password) continue;
+    if (prefix ? url.href.startsWith(prefix) : url.hostname.endsWith(".atlassian.net")) keys.add(url.href);
+  }
+  if (keys.size === 1) return keys.values().next().value;
+  if (keys.size > 1 || !prefix) return "";
+  for (const [key] of branch.matchAll(/(?<![A-Za-z0-9])[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9])/g)) keys.add(key);
+  return keys.size === 1 ? `${prefix}${keys.values().next().value}` : "";
+}
+
+function renderMessage(
+  template: string | undefined, pr: PullRequest, head: string,
+  mentions: string[] = [], description = "", jiraUrl = "",
+): string | undefined {
+  if (template === undefined) return;
+  const summary = description.trim().replaceAll("\r\n", "\n");
+  if (template.includes("{{description}}") &&
+      (!summary || summary.split("\n").length > 2 || /[\r\u2028\u2029]|<[@!]|@(everyone|channel|here)\b/i.test(summary))) return;
+  const tags = mentions.map(id => `<@${id}>`).join(" ");
+  const fields: Record<string, string> = {
+    pr_url: pr.url, repo: pr.repo, pr_number: pr.number, head_sha: head,
+    mentions: tags, description: summary, jira_url: jiraUrl,
+  };
+  const body = template.replace(/^[ \t]*\{\{(mentions|jira_url)\}\}[ \t]*(?:\r?\n|$)/gm,
+    (line, field: string) => fields[field] ? line : "");
+  const message = body.replace(/\{\{([^{}]*)\}\}/g, (token, field: string) =>
+    Object.hasOwn(fields, field) ? fields[field] : token,
+  );
+  if (message.trim() && message.length <= 3000 && !message.includes("{{") && !message.includes("}}")) return message;
+}
+
+function createdByGitHubMcp(value: unknown, owner: unknown, repo: unknown): PullRequest | undefined {
+  if (!value || typeof value !== "object" || !("html_url" in value) || typeof value.html_url !== "string" ||
+      ("draft" in value && value.draft === true) || typeof owner !== "string" || typeof repo !== "string") return;
+  const pr = pullRequest(value.html_url);
+  if (!pr || pr.repo !== `${owner}/${repo}`.toLowerCase()) return;
+  if ("number" in value && value.number != null && String(value.number) !== pr.number) return;
+  return pr;
+}
+
+function result(text: string, details?: Delivery) {
+  return { content: [{ type: "text" as const, text }], details };
+}
+
+export default function prWorkflow(pi: ExtensionAPI): void {
+  const configFile = process.env.OMP_PR_WORKFLOW_CONFIG ||
+    join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "omp-pr-workflow", "routes.json");
+  if (!isAbsolute(configFile)) return;
+
+  pi.registerCommand("pr-workflow", {
+    description: "Configure Slack review notifications for a repository, organization, or personal GitHub owner",
+    async handler(args, ctx) {
+      if (!ctx.isProjectTrusted() || ctx.agent.kind !== "main") {
+        ctx.ui.notify("PR workflow settings require a trusted main session.", "warning");
+        return;
+      }
+      if (!ctx.ui.formDialog) {
+        ctx.ui.notify(`This session cannot open the setup form. Edit ${configFile} using skill://pr-workflow.`, "warning");
+        return;
+      }
+      try {
+        const target = args.trim();
+        const scope = /^(org|owner)\s+([a-z0-9][a-z0-9-]*)$/i.exec(target);
+        const org = scope?.[2].toLowerCase();
+        const ownerScope = scope?.[1].toLowerCase() === "owner";
+        if (!org && /^(org|owner)(?:\s|$)/i.test(target)) {
+          ctx.ui.notify("Use /pr-workflow org <github-organization> or /pr-workflow owner <github-login>.", "warning");
+          return;
+        }
+        const remote = target ? undefined :
+          await pi.exec("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], {
+            cwd: ctx.cwd, timeout: 5000,
+          });
+        const slug = org ? `${org}/example` : target || (remote?.code === 0 ? remote.stdout.trim() : "");
+        const previewPr = pullRequest(`https://github.com/${slug}/pull/123`);
+        if (!previewPr) {
+          ctx.ui.notify("Repository not found. Run /pr-workflow owner/repo or /pr-workflow org <name>.", "warning");
+          return;
+        }
+        const orgKey = `${previewPr.repo.split("/")[0]}/*`;
+        const key = org ? orgKey : previewPr.repo;
+        const routes = await readRoutes(configFile);
+        const previous = routes[key];
+        const inherited = org ? undefined : routes[orgKey];
+        const escapeHtml = (value: unknown) => typeof value === "string"
+          ? value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
+          : "";
+        let fields = {
+          mode: !org && previous === null ? "block" : inherited && !previous ? "inherit" : "custom",
+          channel: previous?.channel,
+          workspace: previous?.workspace ?? "",
+          mcpServer: previous?.mcpServer ?? "",
+          egoMode: previous?.egoFallback === true ? "on" : previous?.egoFallback === false ? "off" : "inherit",
+          share: templateField(previous?.templates?.share),
+          request_rereview: templateField(previous?.templates?.request_rereview),
+        };
+        let error = "";
+        for (;;) {
+          const response = await ctx.ui.formDialog(`<form>
+<p>Slack PR workflow · <strong>${key}</strong></p>
+<p>${org ? `An ${ownerScope ? "owner" : "organization"} default applies to every repository under this GitHub account unless a field is overridden or the repository is blocked.` :
+    inherited ? `Organization default channel: ${escapeHtml(inherited.channel)}.` : "No organization default is configured."}</p>
+<p>Saving does not send a message. Blank templates inherit from the organization when available, then use the built-in defaults.</p>
+${error ? `<p><strong>${escapeHtml(error)}</strong></p>` : ""}
+${org ? "" : `<label>Routing <select name="mode">
+<option value="custom"${fields.mode === "custom" ? " selected" : ""}>Override channel or templates for this repository</option>
+<option value="inherit"${fields.mode === "inherit" ? " selected" : ""}>Use organization default, if configured</option>
+<option value="block"${fields.mode === "block" ? " selected" : ""}>Never share this repository</option>
+</select></label>`}
+<label>Slack channel link or ID <input name="channel" value="${escapeHtml(fields.channel)}" placeholder="https://app.slack.com/client/… or C…"></label>
+<p>${org ? "Clear the channel to remove the organization default." : "Leave the channel blank to inherit the organization channel."}</p>
+<label>PR share template (optional) <textarea name="share" maxlength="3000">${escapeHtml(fields.share)}</textarea></label>
+<label>Re-review template (optional) <textarea name="request_rereview" maxlength="3000">${escapeHtml(fields.request_rereview)}</textarea></label>
+<p>Type text or enter file: templates/pr-share.md on its own line. Variables: {{mentions}}, {{description}}, {{pr_url}}, {{jira_url}}, {{repo}}, {{pr_number}}, {{head_sha}}</p>
+<label>Slack workspace URL (optional) <input name="workspace" value="${escapeHtml(fields.workspace)}" placeholder="https://company.slack.com"></label>
+<label>Slack MCP server name (optional) <input name="mcpServer" value="${escapeHtml(fields.mcpServer)}" placeholder="slack"></label>
+<label>When no Slack MCP is configured <select name="egoMode">
+<option value="inherit"${fields.egoMode === "inherit" ? " selected" : ""}>${org ? "Do not use Ego Lite (default)" : "Follow organization setting"}</option>
+<option value="off"${fields.egoMode === "off" ? " selected" : ""}>Do not use Ego Lite</option>
+<option value="on"${fields.egoMode === "on" ? " selected" : ""}>Allow Ego Lite in the configured workspace</option>
+</select></label>
+<p>Ego Lite needs a workspace URL and will not replace a configured but disconnected or failed Slack MCP.</p>
+</form>`);
+          if (!response || response.timedOut) return;
+          const { mode, channel: rawChannel, share, request_rereview, workspace: rawWorkspace, mcpServer: rawServer, egoMode } = response.data;
+          if (typeof rawChannel !== "string" || (!org && mode !== "custom" && mode !== "inherit" && mode !== "block")) return;
+          fields = { mode: org ? "custom" : String(mode), channel: rawChannel,
+            workspace: typeof rawWorkspace === "string" ? rawWorkspace.trim() : "",
+            mcpServer: typeof rawServer === "string" ? rawServer.trim() : "",
+            egoMode: egoMode === "on" || egoMode === "off" ? egoMode : "inherit",
+            share: typeof share === "string" ? share : "", request_rereview: typeof request_rereview === "string" ? request_rereview : "" };
+          const input = rawChannel.trim();
+          let next: Route | null | undefined;
+          let notice: string;
+          if (!org && mode === "inherit") {
+            if (inherited && previous !== undefined && !(await ctx.ui.confirm("Use the organization default?", `Replace the repository setting for ${key} with the organization route (${inherited.channel}).`))) return;
+            notice = `Slack routing for ${key} now follows its organization default, if configured.`;
+          } else if ((!org && mode === "block") || (org && !input)) {
+            if (org && !previous) return;
+            const description = org
+              ? `Remove the default for ${org}? Repository overrides and existing Slack threads are kept.`
+              : `Prevent sharing ${key}, including through organization defaults? Existing Slack threads are kept.`;
+            if (!(await ctx.ui.confirm("Disable Slack notifications?", description))) return;
+            next = org ? undefined : null;
+            notice = `Slack notifications disabled for ${key}.`;
+          } else {
+            const channel = input ? slackChannel(input) : undefined;
+            const effectiveChannel = channel ?? inherited?.channel;
+            if ((input && !channel) || !effectiveChannel || !channelPattern.test(effectiveChannel)) {
+              error = "Enter a Slack channel link or an ID starting with C or G.";
+              continue;
+            }
+            const channelUrl = URL.parse(input);
+            const linkedWorkspace = channelUrl?.pathname.startsWith("/archives/") ? slackWorkspace(channelUrl.origin) : undefined;
+            const workspace = fields.workspace ? slackWorkspace(fields.workspace) : linkedWorkspace;
+            const mcpServer = fields.mcpServer || undefined;
+            const egoFallback = fields.egoMode === "inherit" ? undefined : fields.egoMode === "on";
+            if ((fields.workspace && !workspace) || (workspace && linkedWorkspace && workspace !== linkedWorkspace) ||
+                (mcpServer && !/^[\w][\w.-]*$/.test(mcpServer))) {
+              error = "Use a workspace URL such as https://company.slack.com and a valid OMP server name.";
+              continue;
+            }
+            if ((egoFallback ?? inherited?.egoFallback) && !(workspace ?? inherited?.workspace)) {
+              error = "Enter a Slack workspace URL before enabling Ego Lite.";
+              continue;
+            }
+            const templates = {
+              share: parseTemplateField(share),
+              request_rereview: parseTemplateField(request_rereview),
+            };
+            const bodies = await Promise.all(Object.values(templates).filter(template => template !== undefined)
+              .map(template => templateBody(configFile, template)));
+            if (bodies.some(body => !renderMessage(body, previewPr, "0".repeat(40), ["U0123456789"], "PR summary", "https://example.com/browse/PR-123"))) {
+              error = "Check the Markdown file under templates/, the template variables, and the 3,000 character limit.";
+              continue;
+            }
+            if (org && (previous?.channel !== channel || previous?.workspace !== workspace ||
+                (egoFallback && previous?.egoFallback !== true))) {
+              const verified = await pi.exec("gh", ["api", `${ownerScope ? "users" : "orgs"}/${org}`, "--hostname", "github.com", "--jq", ".login"], {
+                cwd: ctx.cwd, timeout: 5000,
+              });
+              if (verified.code !== 0 || verified.stdout.trim().toLowerCase() !== org) {
+                ctx.ui.notify(`Could not verify ${org} as a GitHub ${ownerScope ? "owner" : "organization"}. No setting was saved.`, "warning");
+                return;
+              }
+              if (!(await ctx.ui.confirm(ownerScope ? "Enable an owner default?" : "Enable an organization default?",
+                `PRs from every repository under ${org} without an override or block can be shared to ${channel}${workspace ? ` in ${workspace}` : ""}.`))) return;
+            }
+            next = { channel, workspace, mcpServer, egoFallback, templates, mentions: previous?.mentions, jiraBaseUrl: previous?.jiraBaseUrl };
+            notice = `Slack route saved for ${key} (${effectiveChannel}).`;
+          }
+          if (await saveRoute(configFile, key, previous, next)) {
+            ctx.ui.notify(notice, "info");
+          } else {
+            ctx.ui.notify("Settings changed while the form was open. Run /pr-workflow again.", "warning");
+          }
+          return;
+        }
+      } catch {
+        ctx.ui.notify(`Could not read or save ${configFile}. Check the JSON, file permissions, and other open setup forms.`, "error");
+      }
+    },
+  });
+
+  async function routeFor(pr: PullRequest): Promise<(Route & { channel: string }) | undefined> {
+    const config = await readRoutes(configFile);
+    const repo = config[pr.repo];
+    if (repo === null) return;
+    const org = config[`${pr.repo.split("/")[0]}/*`];
+    for (const route of [repo, org]) {
+      if (route == null) continue;
+      if (typeof route !== "object" || Array.isArray(route) ||
+          (route.channel !== undefined && (typeof route.channel !== "string" || !channelPattern.test(route.channel))) ||
+          (route.workspace !== undefined && (typeof route.workspace !== "string" || !slackWorkspace(route.workspace))) ||
+          (route.mcpServer !== undefined && (typeof route.mcpServer !== "string" || !/^[\w][\w.-]*$/.test(route.mcpServer))) ||
+          (route.egoFallback !== undefined && typeof route.egoFallback !== "boolean")) return;
+      if (route.mentions !== undefined && (!Array.isArray(route.mentions) ||
+          route.mentions.some(id => typeof id !== "string" || !/^[UW][A-Z0-9]{8,}$/.test(id)))) return;
+      if (route.templates !== undefined &&
+          (!route.templates || typeof route.templates !== "object" || Array.isArray(route.templates) ||
+           Object.keys(route.templates).some(key => !Object.hasOwn(defaultTemplates, key)))) {
+        throw new Error("Invalid Slack template settings.");
+      }
+    }
+    const channel = repo?.channel ?? org?.channel;
+    if (!channel) return;
+    const workspace = repo?.workspace ?? org?.workspace;
+    return {
+      channel, workspace: workspace && slackWorkspace(workspace), mcpServer: repo?.mcpServer ?? org?.mcpServer,
+      egoFallback: repo?.egoFallback ?? org?.egoFallback,
+      mentions: repo?.mentions ?? org?.mentions,
+      jiraBaseUrl: repo?.jiraBaseUrl ?? org?.jiraBaseUrl,
+      templates: { ...org?.templates, ...repo?.templates },
+    };
+  }
+
+  const lastReply = new Map<string, string>();
+  let registry: { session: string; at: number; names: string[] } | undefined;
+  let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
+  pi.on("tool_result", async (event, ctx) => {
+    if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
+    if (event.toolName === "bash" && event.input.command === "o2ctl mcp list") {
+      registry = undefined;
+      const text = event.content[0];
+      if (!event.isError && !event.details?.exitCode && !event.details?.outputIncomplete && text?.type === "text") {
+        const names = mcpRegistryNames(text.text);
+        if (names) registry = { session: ctx.sessionManager.getSessionId(), at: Date.now(), names };
+      }
+      return;
+    }
+    if (event.isError || event.input.draft === true) return;
+    try {
+      const text = event.content[0];
+      const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command.trim() : "";
+      if ((event.toolName === "pr_monitor" && event.input.action === "reply") || /^pr_monitor\s+reply\s/.test(command)) {
+        if (text?.type !== "text" || (command && (event.details?.exitCode || event.details?.outputIncomplete))) return;
+        // Monitor errors are also text results. A receipt proves posting, not resolution.
+        const receipt = /^(?:Replied on thread [\w-]+|Posted a PR comment on [^\s:]+): ((https:\/\/github\.com\/[\w-]+\/[\w.-]+\/pull\/\d+)#(?:discussion_r|issuecomment-)\d+)\s*$/.exec(text.text);
+        const target = receipt && pullRequest(receipt[2]);
+        if (!target) return;
+        const route = await routeFor(target);
+        if (!route) return;
+        const dir = stateDirectory(target);
+        const opening = await readJson<Receipt>(join(dir, "opened.receipt.json"));
+        if (!opening || opening.channel !== route.channel || opening.workspace !== route.workspace) return;
+        const view = await pi.exec("gh", ["pr", "view", target.url, "--json", "url,state,isDraft,headRefOid"], {
+          cwd: ctx.cwd, timeout: 5000,
+        });
+        if (view.code !== 0) return;
+        const { url, state, isDraft, headRefOid: head } = JSON.parse(view.stdout);
+        if (typeof url !== "string" || pullRequest(url)?.url !== target.url || state !== "OPEN" || isDraft !== false ||
+            typeof head !== "string" || !headPattern.test(head) || head === opening.head ||
+            await readJson<Claim>(join(dir, `${head}.claim.json`))) return;
+        const replyUrl = receipt[1];
+        if (lastReply.get(target.url) === replyUrl) return;
+        lastReply.set(target.url, replyUrl);
+        pi.sendMessage({
+          customType: messageType,
+          content: `Monitor reply posted: ${replyUrl}. After the batch, read skill://pr-workflow and assess whether the pushed changes at ${head} actually addressed the review and are ready for re-review. A reply alone is not approval. Only if ready, request Slack re-review once for ${target.url} at this head in the original thread. Otherwise skip.`,
+          display: true,
+        }, { deliverAs: "aside" });
+        return;
+      }
+      if (event.toolName === "bash" && typeof event.input.command === "string") {
+        const read = /^mcp-github pull_request_read get ([\w-]+) ([\w.-]+) ([1-9]\d*)$/.exec(event.input.command.trim());
+        if (read) {
+          verified = undefined;
+          if (event.details?.exitCode || event.details?.outputIncomplete || text?.type !== "text") return;
+          const payload = JSON.parse(text.text);
+          const target = createdByGitHubMcp(payload, read[1], read[2]);
+          if (target?.number !== read[3] || payload.state !== "open" || payload.draft !== false ||
+              typeof payload.head?.sha !== "string" || !headPattern.test(payload.head.sha)) return;
+          verified = { session: ctx.sessionManager.getSessionId(), at: Date.now(), url: target.url,
+            headRefOid: payload.head.sha, body: payload.body ?? "", headRefName: payload.head.ref ?? "" };
+          return;
+        }
+      }
+      let pr: PullRequest | undefined;
+      if (event.toolName === "github" && event.input.op === "pr_create") {
+        if (text?.type !== "text") return;
+        const row = /^# Created Pull Request #([1-9]\d*): [^\r\n]+\r?\n\r?\nURL: (\S+)(?:\r?\n|$)/.exec(text.text);
+        if (!row) return;
+        pr = pullRequest(row[2]);
+        if (pr?.number !== row[1]) return;
+      } else if (event.toolName === "bash") {
+        if (event.details?.exitCode || event.details?.outputIncomplete || text?.type !== "text") return;
+        // OMP can expose GitHub MCP as a shell command. Require its exact verb and JSON output.
+        const match = /^mcp-github\s+create_pull_request\s+([\w-]+)\s+([\w.-]+)\s/.exec(event.input.command);
+        if (!match || /(?:^|\s)--draft(?:\s|$)/.test(event.input.command)) return;
+        pr = createdByGitHubMcp(JSON.parse(text.text), match[1], match[2]);
+      } else {
+        const tool = pi.getAllTools().find(item => item.name === event.toolName);
+        if (tool?.mcpServerName !== "github" || tool.mcpToolName !== "create_pull_request") return;
+        const details = event.details as { structuredContent?: unknown } | undefined;
+        const payload = details?.structuredContent ?? (text?.type === "text" ? JSON.parse(text.text) : undefined);
+        pr = createdByGitHubMcp(payload, event.input.owner, event.input.repo);
+      }
+      if (!pr || !(await routeFor(pr))) return;
+      pi.sendMessage({
+        customType: messageType,
+        content: `PR created: ${pr.url}. Read skill://pr-workflow to handle the opt-in Slack share.`,
+        display: true,
+      }, { deliverAs: "aside" });
+    } catch {
+      // Invalid or unreadable local routing configuration must not fail PR creation.
+    }
+  });
+
+  const z = pi.zod;
+  const finishing = new Set<string>();
+  pi.registerTool({
+    name: "pr_workflow",
+    label: "PR Workflow",
+    description: "Use skill://pr-workflow to share a PR or request re-review in its existing Slack thread. Claims return the configured destination and rendered message without sending; complete them with a receipt or release them only if nothing was sent.",
+    approval: "write",
+    parameters: z.object({
+      action: z.enum(["share", "request_rereview", "begin_delivery", "record_delivery", "release_unsent"]),
+      prUrl: z.string().optional().describe("Canonical GitHub PR URL for share or request_rereview"),
+      headSha: z.string().optional().describe("Full pushed head SHA for request_rereview"),
+      description: z.string().optional().describe("One or two plain-text lines summarizing the change, required for {{description}}"),
+      jiraUrl: z.string().optional().describe("Verified HTTPS Jira issue link ending in /browse/KEY-123; omit if none"),
+      transport: z.enum(["mcp", "ego"]).optional().describe("Select ego only after o2ctl mcp list confirms no Slack MCP is configured"),
+      workspace: z.string().optional().describe("Verified Slack workspace origin for a workspace-bound MCP receipt"),
+      permalink: z.string().optional().describe("Slack message link observed after a browser send"),
+      ticket: z.string().optional().describe("Delivery ticket for begin_delivery, record_delivery, or release_unsent"),
+      channel: z.string().optional().describe("Channel returned by Slack for record_delivery"),
+      ts: z.string().optional().describe("Message timestamp returned by Slack for record_delivery"),
+    }),
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) {
+        return result("PR workflow is only available in trusted main sessions.");
+      }
+      try {
+        if (params.action === "share" || params.action === "request_rereview") {
+          const pr = params.prUrl && pullRequest(params.prUrl);
+          const route = pr && await routeFor(pr);
+          if (!pr || !route) return result("No Slack route for this GitHub PR.");
+          const { channel, templates, workspace, mcpServer } = route;
+          const transport = params.transport ?? "mcp";
+          if (transport === "ego") {
+            if (!route.egoFallback || !workspace) return result("Ego Lite fallback is not enabled for this Slack workspace.");
+            if (!registry || registry.session !== ctx.sessionManager.getSessionId() || Date.now() - registry.at > 60_000) {
+              return result("Check the MCP registry first with o2ctl mcp list; do not use Ego Lite yet.");
+            }
+            const slackServer = (name: string) => name.toLowerCase() === mcpServer?.toLowerCase() || /slack/i.test(name);
+            if (registry.names.some(slackServer) || pi.getAllTools().some(tool =>
+              tool.mcpServerName && (slackServer(tool.mcpServerName) || /slack|^chat[._]postMessage$/i.test(tool.mcpToolName ?? "")),
+            )) {
+              return result("A Slack MCP is configured or available; do not use Ego Lite, even if that MCP is disconnected.");
+            }
+          }
+          const template = templates && Object.hasOwn(templates, params.action)
+            ? templates[params.action] : defaultTemplates[params.action];
+          const body = await templateBody(configFile, template);
+          const wantsJira = body?.includes("{{jira_url}}");
+          const columns = "url,state,isDraft,headRefOid" + (wantsJira && !params.jiraUrl ? ",body,headRefName" : "");
+          const snapshot = verified;
+          verified = undefined;
+          let remote;
+          if (snapshot?.url === pr.url && snapshot.session === ctx.sessionManager.getSessionId() && Date.now() - snapshot.at < 30_000) {
+            remote = { ...snapshot, state: "OPEN", isDraft: false };
+          } else {
+            const view = await pi.exec("gh", ["pr", "view", pr.url, "--json", columns], {
+              cwd: ctx.cwd, signal, timeout: 5000,
+            });
+            if (view.code !== 0) return result(`Could not verify the PR. Run mcp-github pull_request_read get ${pr.repo.replace("/", " ")} ${pr.number} and retry; do not send yet.`);
+            remote = JSON.parse(view.stdout);
+          }
+          const { url, state, isDraft, headRefOid: head, body: prBody, headRefName } = remote;
+          if (typeof url !== "string" || pullRequest(url)?.url !== pr.url || state !== "OPEN" ||
+              isDraft !== false || typeof head !== "string" || !headPattern.test(head)) {
+            return result("PR is not a verified open, non-draft PR; do not send.");
+          }
+          const dir = stateDirectory(pr);
+          let slot = "opened";
+          let threadTs: string | undefined;
+          if (params.action === "request_rereview") {
+            if (params.headSha !== head) return result("PR head changed; do not request re-review for the old commit.");
+            const opening = await readJson<Receipt>(join(dir, "opened.receipt.json"));
+            if (!opening || opening.channel !== channel || opening.workspace !== workspace || !timePattern.test(opening.ts)) {
+              return result("No recorded Slack thread on the configured channel and workspace; do not send a new channel message.");
+            }
+            if (opening.head === head) return result("No new head since the PR was shared; do not request re-review.");
+            slot = head;
+            threadTs = opening.ts;
+          }
+          if (body?.includes("{{description}}") && !params.description?.trim()) {
+            return result("Provide a one- or two-line description for this template before claiming delivery.");
+          }
+          const jira = wantsJira ? resolveJiraLink(route.jiraBaseUrl, params.jiraUrl, prBody ?? "", headRefName ?? "") : "";
+          if (jira === undefined) return result("Invalid Jira issue link or jiraBaseUrl. Check the HTTPS site and /browse/KEY-123 URL.");
+          const message = renderMessage(body, pr, head, route.mentions, params.description, jira);
+          if (!message) return result("Invalid Slack template: check the Markdown file under templates/, supported placeholders, and the 3,000 character limit. Do not send.");
+          const ticket = `${pr.repo}/${pr.number}/${slot}/${randomUUID()}`;
+          let claim: Claim = { ticket, channel, head, threadTs, workspace, transport, prepared: true };
+          await mkdir(dir, { recursive: true, mode: 0o700 });
+          const transportPath = join(dir, `${slot}.transport.json`);
+          try {
+            await writeFile(transportPath, JSON.stringify(transport), { flag: "wx", mode: 0o600 });
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+            if (await readJson<string>(transportPath) !== transport) {
+              return result("This delivery already selected a different transport; do not resend through another transport.");
+            }
+          }
+          const claimPath = join(dir, `${slot}.claim.json`);
+          try {
+            await writeFile(claimPath, JSON.stringify(claim), { flag: "wx", mode: 0o600 });
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+            const receipt = await readJson<Receipt>(join(dir, `${slot}.receipt.json`));
+            if (receipt) return result("Already sent; do not send again.");
+            const { claim: pending, decision, marker } = await activeClaim(dir, slot, claimPath);
+            const blocked = "Delivery already reserved; do not resend until reconciled.";
+            if (!pending?.prepared || !decision || marker?.isFile() || pending.channel !== channel ||
+                pending.threadTs !== threadTs || pending.workspace !== workspace || pending.transport !== transport) {
+              return result(blocked);
+            }
+            if (pending.head === head && !marker) {
+              claim = pending;
+            } else {
+              // The old ticket can either start or be superseded, never both.
+              try {
+                await mkdir(decision, { mode: 0o700 });
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+                if (!(await stat(decision, { throwIfNoEntry: false }))?.isDirectory()) return result(blocked);
+              }
+              // A superseded ticket cannot start. Publish its successor exactly
+              // once; another session can finish an interrupted publication.
+              const replacement = `${claimPath}.${randomUUID()}.tmp`;
+              await writeFile(replacement, JSON.stringify(claim), { flag: "wx", mode: 0o600 });
+              try {
+                await link(replacement, join(decision, "next.json"));
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === "EEXIST") return result("Reservation changed; retry preparation.");
+                throw error;
+              } finally {
+                await unlink(replacement);
+              }
+            }
+          }
+          const browserUrl = transport === "ego" ? `${workspace}/archives/${channel}${threadTs ? `/p${threadTs.replace(".", "")}` : ""}` : undefined;
+          const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer };
+          return result(JSON.stringify(details), details);
+        }
+
+        if (!params.ticket) return result("A delivery ticket is required.");
+        const match = /^([\w][\w-]*\/[\w.-]+)\/([1-9]\d*)\/(opened|[0-9a-f]{40})\/[0-9a-f-]{36}$/.exec(params.ticket);
+        const pr = match && pullRequest(`https://github.com/${match[1]}/pull/${match[2]}`);
+        if (!match || !pr || finishing.has(params.ticket)) return result("Invalid or busy delivery ticket.");
+        finishing.add(params.ticket);
+        try {
+          const dir = stateDirectory(pr);
+          const claimPath = join(dir, `${match[3]}.claim.json`);
+          const receiptPath = join(dir, `${match[3]}.receipt.json`);
+          const { claim, decision: started } = await activeClaim(dir, match[3], claimPath);
+          if (claim?.ticket !== params.ticket) return result("Delivery ticket is not active.");
+          if (await readJson<Receipt>(receiptPath)) return result("Delivery already recorded; do not send again.");
+          if (started) {
+            if (params.action === "begin_delivery") {
+              try {
+                await writeFile(started, "", { flag: "wx", mode: 0o600 });
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+                return result("Delivery already started; do not send again.");
+              }
+              return result("Delivery started; send once now.");
+            }
+            if (!(await stat(started, { throwIfNoEntry: false }))?.isFile()) {
+              return result("Delivery has not started or the ticket was superseded.");
+            }
+          } else if (params.action === "begin_delivery") {
+            return result("Legacy reservation may already have sent; do not retry.");
+          }
+          if (params.action === "release_unsent") {
+            await unlink(claimPath);
+            return result("Unsent delivery reservation released.");
+          }
+          const browserTs = claim.transport === "ego" && params.permalink ? browserReceipt(claim, params.permalink) : undefined;
+          const ts = claim.transport === "ego" ? browserTs : params.ts;
+          if (!ts || !timePattern.test(ts) || ts === claim.threadTs ||
+              (claim.transport !== "ego" && (params.channel !== claim.channel ||
+                (claim.workspace && (!params.workspace || slackWorkspace(params.workspace) !== claim.workspace))))) {
+            return result("Receipt does not match the delivery, workspace, or recorded thread. Keep the reservation and reconcile it; do not resend.");
+          }
+          const permalink = browserTs ? `${claim.workspace}/archives/${claim.channel}/p${ts.replace(".", "")}` +
+            (claim.threadTs ? `?thread_ts=${claim.threadTs}&cid=${claim.channel}` : "") : undefined;
+          const receipt = { channel: claim.channel, ts, head: claim.head, workspace: claim.workspace, permalink };
+          await writeFile(receiptPath, JSON.stringify(receipt), { flag: "wx", mode: 0o600 });
+          return result("Slack delivery recorded.");
+        } finally {
+          finishing.delete(params.ticket);
+        }
+      } catch {
+        return result("PR workflow configuration, GitHub response, or local state could not be read or written. Do not send or retry an uncertain delivery.");
+      }
+    },
+  });
+}

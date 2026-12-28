@@ -1,0 +1,623 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import prWorkflow from "../../home/.omp/agent/extensions/pr-workflow";
+
+const prUrl = "https://github.com/example/repo/pull/7";
+const channel = "C0123456789";
+const ts = "1735000000.100001";
+const openHead = "a".repeat(40);
+const reviewHead = "b".repeat(40);
+const configKey = "OMP_PR_WORKFLOW_CONFIG";
+const stateKey = "XDG_STATE_HOME";
+const originalConfig = process.env[configKey];
+const originalState = process.env[stateKey];
+const originalConfigHome = process.env.XDG_CONFIG_HOME;
+const main = { cwd: "/", agent: { kind: "main" }, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "test" } };
+let scratch: string;
+
+beforeEach(async () => {
+  scratch = await mkdtemp(join(tmpdir(), "omp-pr-workflow-"));
+  process.env[stateKey] = scratch;
+  process.env.XDG_CONFIG_HOME = scratch;
+  process.env[configKey] = join(scratch, "routes.json");
+  await writeFile(process.env[configKey], JSON.stringify({ "example/repo": { channel } }));
+});
+
+afterEach(async () => {
+  for (const [key, value] of [[configKey, originalConfig], [stateKey, originalState], ["XDG_CONFIG_HOME", originalConfigHome]]) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  await rm(scratch, { recursive: true, force: true });
+});
+
+type ToolResult = { content: { text: string }[]; details?: {
+  ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string;
+} };
+type HookInput = {
+  toolName: string; input: { op?: string; draft?: boolean; command?: string; owner?: string; repo?: string; action?: string; body?: string }; isError: boolean;
+  content: { type: string; text: string }[]; details?: { exitCode?: number; structuredContent?: unknown };
+};
+type SetupUI = {
+  formDialog: (html: string) => Promise<{ data: Record<string, string> } | undefined>;
+  confirm: () => Promise<boolean>;
+  notify: (message: string) => void;
+};
+
+function session() {
+  const remote = { url: prUrl, state: "OPEN", isDraft: false, headRefOid: openHead, body: "", headRefName: "" };
+  const messages: string[] = [];
+  const mcpTools: { name?: string; mcpServerName: string; mcpToolName: string }[] = [];
+  const schema = { optional: () => ({ describe: () => ({}) }) };
+  let execute: ((id: string, params: Record<string, string>, signal: undefined, update: undefined, ctx: typeof main) => Promise<ToolResult>) | undefined;
+  let hook: ((event: HookInput, ctx: typeof main) => Promise<void>) | undefined;
+  let setup: ((args: string, ctx: typeof main & { ui: SetupUI }) => Promise<void>) | undefined;
+  prWorkflow({
+    zod: { object: () => ({}), enum: () => schema, string: () => schema },
+    registerTool: (tool: { execute: typeof execute }) => { execute = tool.execute; },
+    registerCommand: (_name: string, command: { handler: typeof setup }) => { setup = command.handler; },
+    on: (_name: string, handler: typeof hook) => { hook = handler; },
+    sendMessage: (message: { content: string }) => { messages.push(message.content); },
+    getAllTools: () => mcpTools,
+    exec: async (_command: string, args: string[]) => {
+      if (args[0] === "api") return args[1] === "orgs/example" || args[1] === "users/example-person"
+        ? { code: 0, stdout: `${args[1].split("/")[1]}\n` } : { code: 1, stdout: "" };
+      return { code: 0, stdout: args[0] === "repo" ? "example/repo\n" : JSON.stringify(remote) };
+    },
+  } as unknown as Parameters<typeof prWorkflow>[0]);
+  return {
+    remote, messages, mcpTools,
+    async registry(text: string, details?: HookInput["details"]) {
+      if (!hook) throw new Error("PR workflow hook is disabled");
+      await hook({ toolName: "bash", input: { command: "o2ctl mcp list" }, isError: false,
+        content: [{ type: "text", text }], details }, main);
+    },
+    async setup(ui: SetupUI, repo = "") {
+      if (!setup) throw new Error("PR workflow setup command is disabled");
+      await setup(repo, { ...main, ui });
+    },
+    async raw(action: string, params: Record<string, string> = {}, ctx = main) {
+      if (!execute) throw new Error("PR workflow tool is disabled");
+      return await execute("test", { action, prUrl, ...params }, undefined, undefined, ctx);
+    },
+    async run(action: string, params: Record<string, string> = {}, ctx = main) {
+      if (action === "record_delivery" || action === "release_unsent") {
+        await this.raw("begin_delivery", { ticket: params.ticket }, ctx);
+      }
+      return await this.raw(action, params, ctx);
+    },
+    async event(overrides: Partial<HookInput> = {}, ctx = main) {
+      if (!hook) throw new Error("PR workflow hook is disabled");
+      await hook({
+        toolName: "github", input: { op: "pr_create" }, isError: false,
+        content: [{ type: "text", text: `# Created Pull Request #7: Test\n\nURL: ${prUrl}\nState: OPEN` }],
+        ...overrides,
+      }, ctx);
+    },
+  };
+}
+
+test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
+  const omp = session();
+  const toolName = "mcp__github_create_pull_request";
+  const tool = { name: toolName, mcpServerName: "github", mcpToolName: "create_pull_request" };
+  const input = { owner: "Example", repo: "repo" };
+  const receipt = { html_url: prUrl };
+  const event = { toolName, input, content: [{ type: "text", text: JSON.stringify(receipt) }] };
+  await omp.event(event);
+  omp.mcpTools.push(tool);
+  await omp.event({ ...event, isError: true });
+  await omp.event({ ...event, input: { ...input, draft: true } });
+  await omp.event({ ...event, input: { ...input, repo: "other" } });
+  await omp.event({ ...event, details: { structuredContent: { ...receipt, draft: true } } });
+  await omp.event({ ...event, details: { structuredContent: { ...receipt, number: 8 } } });
+  expect(omp.messages).toEqual([]);
+  await omp.event(event);
+  await omp.event({ ...event, content: [], details: { structuredContent: receipt } });
+  expect(omp.messages).toEqual(Array(2).fill(`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`));
+});
+
+test("shell bridge accepts a successful positional GitHub MCP create receipt, never arbitrary PR links", async () => {
+  const omp = session();
+  const command = "mcp-github create_pull_request example repo title feature main";
+  const event = { toolName: "bash", input: { command }, content: [{ type: "text", text: JSON.stringify({ html_url: prUrl }) }] };
+  await omp.event({ ...event, input: { command: "mcp-github pull_request_read get example repo 7" } });
+  await omp.event({ ...event, input: { command: `${command} --draft` } });
+  await omp.event({ ...event, details: { exitCode: 1 } });
+  await omp.event({ ...event, content: [{ type: "text", text: prUrl }] });
+  expect(omp.messages).toEqual([]);
+  await omp.event(event);
+  expect(omp.messages).toEqual([`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`]);
+});
+
+test("a recent matching GitHub MCP read verifies one delivery without starting a share or needing CLI access", async () => {
+  const omp = session();
+  omp.remote.state = "CLOSED";
+  const read = {
+    toolName: "bash", input: { command: "mcp-github pull_request_read get example repo 7" },
+    content: [{ type: "text", text: JSON.stringify({ html_url: prUrl, state: "open", draft: false, head: { sha: openHead } }) }],
+  };
+  await omp.event({ ...read, input: { command: "mcp-github pull_request_read get example repo 8" } });
+  expect((await omp.run("share")).details).toBeUndefined();
+  await omp.event(read);
+  expect(omp.messages).toEqual([]);
+  const share = await omp.run("share");
+  expect(share.details?.channel).toBe(channel);
+  await omp.run("release_unsent", { ticket: share.details!.ticket });
+  expect((await omp.run("share")).details).toBeUndefined();
+});
+
+test("successful monitor replies prompt assessment regardless of wording until re-review is claimed", async () => {
+  const omp = session();
+  const reply = {
+    toolName: "pr_monitor", input: { action: "reply", body: "반영했습니다." },
+    content: [{ type: "text", text: `Replied on thread PRRT_1: ${prUrl}#discussion_r123` }],
+  };
+  await omp.event(reply);
+  const opening = (await omp.run("share")).details!;
+  await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  await omp.event({ ...reply, input: { action: "reply", body: "Addressed in aaaaaaa: no new commits" } });
+  omp.remote.headRefOid = reviewHead;
+  await omp.event({ ...reply, isError: true });
+  await omp.event({ ...reply, content: [{ type: "text", text: "Cannot reply on example/repo#7: error" }] });
+  expect(omp.messages).toEqual([]);
+  await Promise.all([omp.event(reply), omp.event(reply)]);
+  expect(omp.messages).toHaveLength(1);
+  expect(omp.messages[0]).toContain(`${prUrl}#discussion_r123`);
+  expect(omp.messages[0]).toContain(`assess whether the pushed changes at ${reviewHead}`);
+  await omp.event({ ...reply, input: { action: "reply", body: "Not addressed" },
+    content: [{ type: "text", text: `Replied on thread PRRT_2: ${prUrl}#discussion_r456` }] });
+  expect(omp.messages[1]).toContain("Otherwise skip");
+  const claim = await omp.run("request_rereview", { headSha: reviewHead });
+  expect(claim.details?.threadTs).toBe(ts);
+  const next = session();
+  next.remote.headRefOid = reviewHead;
+  const shell = {
+    toolName: "bash", input: { command: "pr_monitor reply --pr example/repo#7 --body 'Addressed in bbbbbbb: fixed it'" },
+    content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-123` }],
+  };
+  await next.event(shell);
+  expect(next.messages).toEqual([]);
+  next.remote.headRefOid = "c".repeat(40);
+  await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" } });
+  expect(next.messages).toHaveLength(1);
+});
+
+test("dispatches only for configured repositories and successful native creation in a trusted main session", async () => {
+  const activePath = process.env[configKey];
+  delete process.env[configKey];
+  const unconfigured = session();
+  await unconfigured.event();
+  expect(unconfigured.messages).toEqual([]);
+  expect((await unconfigured.run("share")).details).toBeUndefined();
+  process.env[configKey] = activePath;
+  const omp = session();
+  await omp.event({ toolName: "bash" });
+  await omp.event({ isError: true });
+  await omp.event({ input: { op: "pr_update" } });
+  await omp.event({ input: { op: "pr_create", draft: true } });
+  await omp.event({}, { ...main, agent: { kind: "sub" } });
+  await omp.event({}, { ...main, isProjectTrusted: () => false });
+  await omp.event({ content: [{ type: "text", text: `# Created Pull Request #8: Test\n\nURL: ${prUrl}` }] });
+  await omp.event({ content: [{ type: "text", text: "# Created Pull Request #7: Test\n\nURL: https://github.com/example/unmapped/pull/7" }] });
+  expect(omp.messages).toEqual([]);
+  await omp.event();
+  expect(omp.messages).toEqual([`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`]);
+});
+
+test("shares once across sessions and requests re-review only on the recorded thread for a new verified head", async () => {
+  const first = session();
+  const second = session();
+  const prepared = (await first.run("share")).details!;
+  expect(prepared.message).toBe(`PR for review: ${prUrl}`);
+  const { ticket } = prepared;
+  expect((await second.run("share")).details?.ticket).toBe(ticket);
+  expect((await second.raw("record_delivery", { ticket, channel, ts })).content[0].text).toContain("has not started");
+  const starts = await Promise.all([first.raw("begin_delivery", { ticket }), second.raw("begin_delivery", { ticket })]);
+  expect(starts.map(r => r.content[0].text).sort()).toEqual([
+    "Delivery already started; do not send again.",
+    "Delivery started; send once now.",
+  ]);
+  expect((await first.run("record_delivery", { ticket, channel: "C999", ts })).content[0].text).toContain("does not match");
+  expect((await second.run("share")).details).toBeUndefined();
+  await first.run("record_delivery", { ticket, channel, ts });
+  expect((await second.run("share")).content[0].text).toContain("Already sent");
+  expect((await first.run("request_rereview", { headSha: openHead })).content[0].text).toContain("No new head");
+  first.remote.headRefOid = reviewHead;
+  expect((await first.run("request_rereview", { headSha: openHead })).content[0].text).toContain("PR head changed");
+  const rereview = await first.run("request_rereview", { headSha: reviewHead });
+  expect(rereview.details).toMatchObject({ channel, threadTs: ts });
+  await first.run("record_delivery", { ticket: rereview.details!.ticket, channel, ts: "1735000000.100002" });
+  expect((await first.run("request_rereview", { headSha: reviewHead })).content[0].text).toContain("Already sent");
+});
+
+test("replaces a lost unstarted share at a new head without reviving a started ticket", async () => {
+  const first = session();
+  const lost = (await first.raw("share")).details!;
+  const retry = session();
+  retry.remote.headRefOid = reviewHead;
+  const replacement = (await retry.raw("share")).details!;
+  expect(replacement.head).toBe(reviewHead);
+  expect(replacement.ticket).not.toBe(lost.ticket);
+  expect((await first.raw("begin_delivery", { ticket: lost.ticket })).content[0].text).toContain("not active");
+  expect((await retry.raw("begin_delivery", { ticket: replacement.ticket })).content[0].text).toContain("send once now");
+  retry.remote.headRefOid = openHead;
+  expect((await retry.raw("share")).details).toBeUndefined();
+});
+
+test("recovers an interrupted replacement without starting the old ticket", async () => {
+  const omp = session();
+  const { ticket } = (await omp.raw("share")).details!;
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+  await mkdir(join(dir, `opened.${ticket.split("/").at(-1)}.started`));
+  const retry = session();
+  retry.remote.headRefOid = reviewHead;
+  const newTicket = (await retry.raw("share")).details!.ticket;
+  expect(newTicket).not.toBe(ticket);
+  expect((await session().raw("begin_delivery", { ticket })).content[0].text).toContain("not active");
+  expect((await retry.raw("share")).details?.ticket).toBe(newTicket);
+  expect((await retry.raw("begin_delivery", { ticket: newTicket })).content[0].text).toContain("send once now");
+  expect((await retry.raw("share")).details).toBeUndefined();
+});
+
+test("does not claim drafts or post to a replacement channel; definite non-delivery can be retried", async () => {
+  const omp = session();
+  omp.remote.isDraft = true;
+  expect((await omp.run("share")).details).toBeUndefined();
+  omp.remote.isDraft = false;
+  expect((await omp.run("request_rereview", { headSha: openHead })).content[0].text).toContain("No recorded Slack thread");
+  const first = (await omp.run("share")).details!;
+  await omp.run("release_unsent", { ticket: first.ticket });
+  const retry = (await omp.run("share")).details!;
+  expect(retry.ticket).not.toBe(first.ticket);
+  await omp.run("record_delivery", { ticket: retry.ticket, channel, ts });
+  await writeFile(process.env[configKey]!, JSON.stringify({ "example/repo": { channel: "C999" } }));
+  omp.remote.headRefOid = reviewHead;
+  expect((await omp.run("request_rereview", { headSha: reviewHead })).content[0].text).toContain("No recorded Slack thread");
+});
+
+test("renders per-repository share and re-review templates into the exact delivery message", async () => {
+  const templates = {
+    share: "Review {{repo}} #{{pr_number}}\n{{pr_url}}",
+    request_rereview: "Re-review {{head_sha}} for {{pr_url}}",
+  };
+  await writeFile(process.env[configKey]!, JSON.stringify({ "example/repo": { channel, templates } }));
+  const omp = session();
+  const share = (await omp.run("share")).details!;
+  expect(share.message).toBe(`Review example/repo #7\n${prUrl}`);
+  await omp.run("record_delivery", { ticket: share.ticket, channel, ts });
+  omp.remote.headRefOid = reviewHead;
+  const rereview = (await omp.run("request_rereview", { headSha: reviewHead })).details!;
+  expect(rereview).toMatchObject({ message: `Re-review ${reviewHead} for ${prUrl}`, threadTs: ts });
+});
+
+test("rejects invalid templates without reserving a delivery", async () => {
+  const omp = session();
+  for (const share of ["{{unknown}}", "{{pr_url", "", "x".repeat(3001), null]) {
+    await writeFile(process.env[configKey]!, JSON.stringify({ "example/repo": { channel, templates: { share } } }));
+    const failure = await omp.run("share");
+    expect(failure.details).toBeUndefined();
+    expect(failure.content[0].text).toContain("Invalid Slack template");
+  }
+  await writeFile(process.env[configKey]!, JSON.stringify({ "example/repo": { channel } }));
+  expect((await omp.run("share")).details?.message).toBe(`PR for review: ${prUrl}`);
+});
+
+test("setup detects the repository, validates a pasted Slack link, and saves to the default location", async () => {
+  delete process.env[configKey];
+  const omp = session();
+  const forms: string[] = [];
+  const notices: string[] = [];
+  await omp.setup({
+    async formDialog(html) {
+      forms.push(html);
+      return { data: { mode: "custom", channel: forms.length === 1 ? "https://lookalike.invalid/archives/C123" :
+        `https://app.slack.com/client/T0123/${channel}`, share: "Review & discuss: {{pr_url}}" } };
+    },
+    async confirm() { throw new Error("Saving a valid route must not ask to disable it"); },
+    notify(message) { notices.push(message); },
+  });
+  expect(forms[0]).toContain("example/repo");
+  expect(forms[1]).toContain("Enter a Slack channel link");
+  expect(forms[1]).toContain("Review &amp; discuss:");
+  expect(notices).toEqual([`Slack route saved for example/repo (${channel}).`]);
+  const stored = JSON.parse(await readFile(join(scratch, "omp-pr-workflow", "routes.json"), "utf8"));
+  expect(stored).toEqual({ "example/repo": { channel, templates: { share: "Review & discuss: {{pr_url}}" } } });
+  expect((await omp.run("share")).details?.message).toBe(`Review & discuss: ${prUrl}`);
+});
+
+test("setup cancel or declined disable does not overwrite routes; confirmed disable preserves other repositories", async () => {
+  const original = { "example/repo": { channel }, "example/other": { channel: "C999" } };
+  const path = process.env[configKey]!;
+  await writeFile(path, JSON.stringify(original));
+  const omp = session();
+  await omp.setup({
+    async formDialog() { return undefined; },
+    async confirm() { throw new Error("Cancel should not ask for confirmation"); },
+    notify() {},
+  }, "example/repo");
+  await omp.setup({
+    async formDialog() { return { data: { mode: "block", channel: "" } }; },
+    async confirm() { return false; },
+    notify() {},
+  }, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual(original);
+  await omp.setup({
+    async formDialog() { return { data: { mode: "block", channel: "" } }; },
+    async confirm() { return true; },
+    notify() {},
+  }, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/repo": null, "example/other": { channel: "C999" } });
+});
+
+test("routes only the exact configured organization and respects repository overrides and blocks", async () => {
+  const path = process.env[configKey]!;
+  await writeFile(path, JSON.stringify({
+    "example/*": { channel, templates: { share: "Company review: {{pr_url}}" } },
+    "example/override": { channel: "C999" },
+    "example/blocked": null,
+    "example/malformed": { channel: "invalid" },
+  }));
+  const omp = session();
+  expect((await omp.run("share")).details).toMatchObject({ channel, message: `Company review: ${prUrl}` });
+  await omp.event();
+  expect(omp.messages).toHaveLength(1);
+  omp.remote.url = "https://github.com/example/override/pull/7";
+  expect((await omp.run("share", { prUrl: omp.remote.url })).details).toMatchObject({
+    channel: "C999", message: `Company review: ${omp.remote.url}`,
+  });
+  for (const repo of ["example/blocked", "example/malformed", "example-extra/repo", "personal/repo"]) {
+    omp.remote.url = `https://github.com/${repo}/pull/7`;
+    await omp.event({ content: [{ type: "text", text: `# Created Pull Request #7: Test\n\nURL: ${omp.remote.url}` }] });
+    expect((await omp.run("share", { prUrl: omp.remote.url })).details).toBeUndefined();
+  }
+  expect(omp.messages).toHaveLength(1);
+});
+
+test("organization setup requires a verified organization and explicit confirmation; inherit removes the repository block", async () => {
+  const path = process.env[configKey]!;
+  await writeFile(path, JSON.stringify({ "example/repo": null }));
+  const omp = session();
+  let approved = false;
+  let confirmations = 0;
+  const notices: string[] = [];
+  const orgUI = {
+    async formDialog(html: string) {
+      expect(html).toContain("applies to every repository");
+      return { data: { channel, share: "Org PR: {{pr_url}}" } };
+    },
+    async confirm() { confirmations++; return approved; },
+    notify(message: string) { notices.push(message); },
+  };
+  await omp.setup(orgUI, "org personal");
+  expect(notices[0]).toContain("Could not verify personal");
+  expect(confirmations).toBe(0);
+  await omp.setup(orgUI, "org example");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/repo": null });
+  expect(confirmations).toBe(1);
+  approved = true;
+  await omp.setup(orgUI, "org Example");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+    "example/repo": null,
+    "example/*": { channel, templates: { share: "Org PR: {{pr_url}}" } },
+  });
+  expect((await omp.run("share")).details).toBeUndefined();
+  await omp.setup({
+    async formDialog(html) {
+      expect(html).toContain('value="block" selected');
+      return { data: { mode: "inherit", channel: "" } };
+    },
+    async confirm() { return true; },
+    notify() {},
+  }, "example/repo");
+  expect((await omp.run("share")).details?.channel).toBe(channel);
+  await writeFile(path, JSON.stringify({ "example/*": { channel }, "example/override": { channel: "C999" } }));
+  await omp.setup({
+    async formDialog() { return { data: { channel: "" } }; },
+    async confirm() { return true; },
+    notify() {},
+  }, "org example");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/override": { channel: "C999" } });
+});
+
+test("requires confirmation to clear the workspace of an owner or organization default", async () => {
+  const path = process.env[configKey]!;
+  for (const [scope, key] of [["org example", "example/*"], ["owner example-person", "example-person/*"]]) {
+    const route = { channel, workspace: "https://example.slack.com" };
+    await writeFile(path, JSON.stringify({ [key]: route }));
+    let confirmations = 0;
+    await session().setup({
+      async formDialog() { return { data: { channel, workspace: "" } }; },
+      async confirm() { confirmations++; return false; },
+      notify() {},
+    }, scope);
+    expect(confirmations).toBe(1);
+    expect(JSON.parse(await readFile(path, "utf8"))[key]).toEqual(route);
+  }
+});
+
+test("inherits an organization Markdown share and channel while overriding only the repository re-review template", async () => {
+  const config = process.env[configKey]!;
+  await mkdir(join(scratch, "templates"));
+  await writeFile(join(scratch, "templates", "org-share.md"), "**Company review**\n\n{{pr_url}}\n");
+  await writeFile(join(scratch, "templates", "repo-rereview.md"), "Re-review `{{head_sha}}` on {{repo}}.\n");
+  await writeFile(config, JSON.stringify({
+    "example/*": { channel, templates: { share: { file: "templates/org-share.md" }, request_rereview: "Org re-review" } },
+  }));
+  const omp = session();
+  const notices: string[] = [];
+  await omp.setup({
+    async formDialog() {
+      return { data: { mode: "custom", channel: "", share: "", request_rereview: "file: templates/repo-rereview.md" } };
+    },
+    async confirm() { throw new Error("A template-only override does not change the channel"); },
+    notify(message) { notices.push(message); },
+  }, "example/repo");
+  expect(notices).toEqual([`Slack route saved for example/repo (${channel}).`]);
+  expect(JSON.parse(await readFile(config, "utf8"))["example/repo"]).toEqual({
+    templates: { request_rereview: { file: "templates/repo-rereview.md" } },
+  });
+  const share = (await omp.run("share")).details!;
+  expect(share).toMatchObject({ channel, message: `**Company review**\n\n${prUrl}\n` });
+  await omp.run("record_delivery", { ticket: share.ticket, channel, ts });
+  await writeFile(join(scratch, "templates", "repo-rereview.md"), "    Updated {{head_sha}} on {{repo}}.\n");
+  omp.remote.headRefOid = reviewHead;
+  expect((await omp.run("request_rereview", { headSha: reviewHead })).details).toMatchObject({
+    channel, threadTs: ts, message: `    Updated ${reviewHead} on example/repo.\n`,
+  });
+});
+
+test("rejects missing and out-of-scope Markdown references without falling back or reserving a delivery", async () => {
+  const config = process.env[configKey]!;
+  const templates = join(scratch, "templates");
+  await mkdir(templates);
+  const outside = join(scratch, "outside.md");
+  await writeFile(outside, "Content outside the template directory");
+  await symlink(outside, join(templates, "linked.md"));
+  await mkdir(join(templates, "directory.md"));
+  await writeFile(join(templates, "not-markdown.txt"), "Not Markdown");
+  const omp = session();
+  for (const file of [outside, "outside.md", "templates/../outside.md", "templates/linked.md",
+    "templates/missing.md", "templates/directory.md", "templates/not-markdown.txt"]) {
+    await writeFile(config, JSON.stringify({
+      "example/*": { channel, templates: { share: "Organization fallback" } },
+      "example/repo": { templates: { share: { file } } },
+    }));
+    const failure = await omp.run("share");
+    expect(failure.details).toBeUndefined();
+    expect(failure.content[0].text).toContain("Invalid Slack template");
+  }
+  await writeFile(join(templates, "not-markdown.md"), "Now valid: {{pr_url}}");
+  await writeFile(config, JSON.stringify({
+    "example/*": { channel },
+    "example/repo": { templates: { share: { file: "templates/not-markdown.md" } } },
+  }));
+  expect((await omp.run("share")).details?.message).toBe(`Now valid: ${prUrl}`);
+});
+
+test("Ego needs explicit opt-in and a fresh registry without configured or discoverable Slack MCP", async () => {
+  const path = process.env[configKey]!;
+  const workspace = "https://company.slack.com";
+  const omp = session();
+  const choice = { transport: "ego" };
+  expect((await omp.run("share", choice)).content[0].text).toContain("not enabled");
+  await writeFile(path, JSON.stringify({ "example/*": { channel, workspace, egoFallback: true, mcpServer: "internal-chat" } }));
+  expect((await omp.run("share", choice)).content[0].text).toContain("Check the MCP registry");
+  await omp.registry("No MCP servers", { exitCode: 1 });
+  expect((await omp.run("share", choice)).details).toBeUndefined();
+  await omp.registry("internal-chat  config  http  disconnected  0 tools  error: authorization failed");
+  expect((await omp.run("share", choice)).content[0].text).toContain("A Slack MCP is configured");
+  await omp.registry("github  config  http  connected  47 tools");
+  omp.mcpTools.push({ mcpServerName: "custom", mcpToolName: "slack_send_message" });
+  expect((await omp.run("share", choice)).content[0].text).toContain("A Slack MCP is configured");
+  omp.mcpTools.length = 0;
+  await writeFile(path, JSON.stringify({
+    "example/*": { channel, workspace, egoFallback: true },
+    "example/repo": { egoFallback: false },
+  }));
+  expect((await omp.run("share", choice)).content[0].text).toContain("not enabled");
+  await writeFile(path, JSON.stringify({ "example/*": { channel, workspace, egoFallback: true } }));
+  expect((await omp.run("share", choice)).details).toMatchObject({
+    transport: "ego", channel, workspace, browserUrl: `${workspace}/archives/${channel}`,
+  });
+});
+
+test("browser receipts must match the opted-in workspace, channel and parent message", async () => {
+  const path = process.env[configKey]!;
+  const workspace = "https://company.slack.com";
+  await writeFile(path, JSON.stringify({ "example/*": { channel, workspace, egoFallback: true } }));
+  const omp = session();
+  await omp.registry("No MCP servers\n");
+  const share = (await omp.run("share", { transport: "ego" })).details!;
+  const postedPath = `/archives/${channel}/p1735000000100001`;
+  expect((await omp.run("record_delivery", { ticket: share.ticket, permalink: `https://other.slack.com${postedPath}` })).content[0].text).toContain("does not match");
+  expect((await omp.run("record_delivery", { ticket: share.ticket, permalink: `${workspace}/archives/C999/p1735000000100001` })).content[0].text).toContain("does not match");
+  expect((await omp.run("record_delivery", { ticket: share.ticket, permalink: `${workspace}${postedPath}` })).content[0].text).toContain("recorded");
+  omp.remote.headRefOid = reviewHead;
+  await writeFile(path, JSON.stringify({ "example/*": { channel, workspace: "https://other.slack.com", egoFallback: true } }));
+  expect((await omp.run("request_rereview", { headSha: reviewHead, transport: "ego" })).content[0].text).toContain("No recorded Slack thread");
+  await writeFile(path, JSON.stringify({ "example/*": { channel, workspace, egoFallback: true } }));
+  const reply = (await omp.run("request_rereview", { headSha: reviewHead, transport: "ego" })).details!;
+  expect(reply).toMatchObject({ threadTs: ts, browserUrl: `${workspace}${postedPath}` });
+  const replyPath = `${workspace}/archives/${channel}/p1735000000100002`;
+  expect((await omp.run("record_delivery", { ticket: reply.ticket, permalink: `${replyPath}?thread_ts=1735000000.999999` })).content[0].text).toContain("does not match");
+  expect((await omp.run("record_delivery", { ticket: reply.ticket, permalink: `${replyPath}?thread_ts=${ts}&cid=${channel}` })).content[0].text).toContain("recorded");
+});
+
+test("workspace-bound MCP receipts are verified and a released MCP delivery cannot switch to Ego", async () => {
+  const workspace = "https://company.slack.com";
+  await writeFile(process.env[configKey]!, JSON.stringify({ "example/*": { channel, workspace, egoFallback: true } }));
+  const omp = session();
+  const share = (await omp.run("share")).details!;
+  expect(share).toMatchObject({ workspace, transport: "mcp" });
+  expect((await omp.run("record_delivery", { ticket: share.ticket, channel, ts, workspace: "https://other.slack.com" })).content[0].text).toContain("does not match");
+  expect((await omp.run("record_delivery", { ticket: share.ticket, channel, ts })).content[0].text).toContain("does not match");
+  await omp.run("release_unsent", { ticket: share.ticket });
+  await omp.registry("No MCP servers");
+  expect((await omp.run("share", { transport: "ego" })).content[0].text).toContain("already selected a different transport");
+  const retry = (await omp.run("share", { transport: "mcp" })).details!;
+  expect((await omp.run("record_delivery", { ticket: retry.ticket, channel, ts, workspace })).content[0].text).toContain("recorded");
+  omp.remote.headRefOid = reviewHead;
+  expect((await omp.run("request_rereview", { headSha: reviewHead, transport: "ego" })).details?.threadTs).toBe(ts);
+});
+
+test("a personal owner route infers the workspace from the pasted channel link and requires confirmation", async () => {
+  const workspace = "https://company.slack.com";
+  const omp = session();
+  const notices: string[] = [];
+  await omp.setup({
+    async formDialog(html) {
+      expect(html).toContain("example-person/*");
+      return { data: { channel: `${workspace}/archives/${channel}`, egoMode: "on" } };
+    },
+    async confirm() { return true; },
+    notify(message) { notices.push(message); },
+  }, "owner example-person");
+  expect(notices).toEqual([`Slack route saved for example-person/* (${channel}).`]);
+  const routes = JSON.parse(await readFile(process.env[configKey]!, "utf8"));
+  expect(routes["example-person/*"]).toEqual({ channel, workspace, egoFallback: true, templates: {} });
+});
+
+test("renders configured Slack members and summary with a designated Jira link before PR or branch candidates", async () => {
+  const omp = session();
+  const site = "https://team.atlassian.net";
+  await writeFile(process.env[configKey]!, JSON.stringify({
+    "example/*": { channel, jiraBaseUrl: site, mentions: ["U0123456789"], templates: {
+      share: "{{mentions}}\n{{description}}\n{{pr_url}}\n{{jira_url}}",
+    } },
+  }));
+  omp.remote.body = `${site}/browse/API-12`;
+  omp.remote.headRefName = "feature/API-13";
+  for (const params of [{}, { description: "a\nb\nc" }, { description: "<@U0123456789>" },
+    { description: "summary", jiraUrl: "https://other.atlassian.net/browse/API-1" }]) {
+    expect((await omp.run("share", { ...params })).details).toBeUndefined();
+  }
+  const description = "NFT 목록 API가 Standard를 반환합니다.\n개별 조회를 제거했습니다.";
+  const jiraUrl = `${site}/browse/API-11`;
+  expect((await omp.run("share", { description, jiraUrl })).details?.message)
+    .toBe(`<@U0123456789>\n${description}\n${prUrl}\n${jiraUrl}`);
+});
+
+test("Jira resolution uses a unique body link or a branch key on a known site, never guessing between tickets", async () => {
+  const site = "https://team.atlassian.net";
+  const ticket = `${site}/browse/API-12`;
+  for (const [index, [body, headRefName, base, expected]] of [
+    [`[task](${ticket})`, "feature/API-13", site, ticket],
+    ["", "feature/API-12-fix", site, ticket],
+    ["", "feature/API-12", undefined, ""],
+    ["", "feature/API-12-API-13", site, ""],
+    [`${ticket} ${site}/browse/API-13`, "feature/API-12", site, ""],
+    [ticket, "", undefined, ticket],
+  ].entries()) {
+    const omp = session();
+    const url = `https://github.com/example/repo/pull/${index + 1}`;
+    Object.assign(omp.remote, { url, body, headRefName });
+    await writeFile(process.env[configKey]!, JSON.stringify({
+      "example/*": { channel, jiraBaseUrl: base, mentions: ["U0123456789"], templates: { share: "{{mentions}}\n{{jira_url}}\n{{pr_url}}" } },
+      "example/repo": { mentions: [] },
+    }));
+    expect((await omp.run("share", { prUrl: url })).details?.message).toBe(expected ? `${expected}\n${url}` : url);
+  }
+});
