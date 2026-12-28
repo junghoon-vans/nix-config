@@ -7,6 +7,48 @@ local function focused_tab(cx)
 	return if pane then cx.session:tab_of(pane) else nil
 end
 
+local function current_session(cx)
+	for _, session in ipairs(cx.session:sessions()) do
+		if session.current then
+			return session
+		end
+	end
+end
+
+local function scoped_panes(cx, session, tab)
+	local tabs = {}
+	if tab then
+		tabs[tab] = true
+	else
+		for _, id in ipairs(session.tabs) do
+			tabs[id] = true
+		end
+	end
+
+	local agents = {}
+	for _, agent in ipairs(cx.agents:list()) do
+		agents[agent.pane] = agent
+	end
+	local panes = {}
+	for _, pane in ipairs(cx.session:panes()) do
+		local agent = agents[pane.pane]
+		-- Parked panes have no tab; the agent row still identifies their session.
+		if (pane.tab and tabs[pane.tab]) or (not tab and pane.parked and agent and agent.session == session.id) then
+			panes[pane.pane] = pane
+		end
+	end
+	return panes, agents
+end
+
+local function live_omp(cx, pane, agent)
+	if type(pane.exited) == "number" or not (agent or pane.program == "omp") then
+		return false
+	end
+	local surface = cx.session:surface(pane.pane, { root = "dock" })
+	local is_omp = type(surface) == "table" and surface.surface.role == "omp.session"
+	return is_omp or pane.program == "omp", if is_omp then surface else nil
+end
+
 local function composer(node)
 	if node.p and (node.p.composerPart == "composer" or node.p.role == "omp.editor") then
 		return node
@@ -44,109 +86,123 @@ local function empty_editor(node)
 	return editor, false
 end
 
-local function wait_for_exit(cx, tab, request)
+local function warn(cx, request, message)
+	cx:toast("warning", message .. "; " .. request.scope .. " kept open.")
+end
+
+local function wait_for_exit(cx, request)
+	local session = current_session(cx)
+	if not session or session.id ~= request.session or session.locked or (request.tab and focused_tab(cx) ~= request.tab) then
+		pending[request.session] = nil
+		return
+	end
+
+	local panes, agents = scoped_panes(cx, session, request.tab)
 	local waiting = false
-	for pane in pairs(request.targets) do
-		local info = cx.session:pane(pane)
-		if info then
-			if info.tab ~= tab then
-				pending[tab] = nil
+	for id in pairs(request.exits) do
+		local pane = panes[id] or cx.session:pane(id)
+		if pane then
+			local exited = pane.exited == 0 or (pane.at_prompt and not pane.running and pane.last and pane.last.status == 0)
+			-- A parked terminal can stop being an agent before its shell reports the exit.
+			if not panes[id] and not (not request.tab and pane.parked and not agents[id]) then
+				pending[request.session] = nil
 				return
 			end
-			if info.exited ~= 0 and not (info.at_prompt and not info.running and info.last and info.last.status == 0) then
-				waiting = true
-			end
+			waiting = waiting or not exited
 		end
 	end
 
-	if waiting then
-		if request.remaining <= 0 then
-			pending[tab] = nil
-			cx:toast("warning", "OMP exit not confirmed; tab kept open.")
-			return
-		end
+	if waiting and request.remaining > 0 then
 		request.remaining -= interval
 		tern.timer(interval, function(next_cx)
-			wait_for_exit(next_cx, tab, request)
+			local ok, err = pcall(wait_for_exit, next_cx, request)
+			if not ok then
+				pending[request.session] = nil
+				warn(next_cx, request, "Could not confirm graceful OMP exit")
+				tern.log.warn(tostring(err))
+			end
 		end)
 		return
 	end
 
-	pending[tab] = nil
-	if focused_tab(cx) ~= tab then
+	pending[request.session] = nil
+	if waiting then
+		warn(cx, request, "OMP exit not confirmed")
 		return
 	end
-	for _, pane in ipairs(cx.session:panes()) do
-		if pane.tab == tab and (not request.panes[pane.pane] or (pane.program == "omp" and type(pane.exited) ~= "number")) then
+	for id, pane in pairs(panes) do
+		if not request.panes[id] or live_omp(cx, pane, agents[id]) then
+			warn(cx, request, "Panes changed while waiting for OMP to exit")
 			return
 		end
 	end
-	cx:command("close_tab")
+	cx:command(request.command)
 end
 
-local function close_tab(cx)
-	local tab = focused_tab(cx)
-	if not tab then
-		return false
-	end
-	if pending[tab] then
-		return true
-	end
-	for _, session in ipairs(cx.session:sessions()) do
-		if session.current and session.locked then
-			return false
-		end
-	end
-
-	local request = { panes = {}, targets = {}, remaining = timeout }
-	local states = {}
-	for _, agent in ipairs(cx.agents:list()) do
-		states[agent.pane] = agent.state
-	end
-	local exits = {}
-	for _, pane in ipairs(cx.session:panes()) do
-		if pane.tab == tab then
-			request.panes[pane.pane] = true
-			local state = states[pane.pane]
-			if (state or pane.program == "omp") and type(pane.exited) ~= "number" then
-				local surface = cx.session:surface(pane.pane, { root = "dock" })
-				local is_omp = surface and surface.surface.role == "omp.session"
-				if is_omp or pane.program == "omp" then
-					-- With a root selector, the SDK returns the selected node in main.
-					local draft = is_omp and surface.main and composer(surface.main)
-					local editor, blocked
-					if draft then
-						editor, blocked = empty_editor(draft)
-					end
-					if state ~= "idle" or not editor or blocked then
-						cx:toast("warning", "OMP is busy or its composer is not empty and ready. Finish the work or use /exit.")
-						return true
-					end
-					exits[pane.pane] = { ev = "send", sf = surface.surface.id, id = editor, text = "/exit" }
-					request.targets[pane.pane] = true
-				end
+local function close(cx, session, request)
+	local panes, agents = scoped_panes(cx, session, request.tab)
+	request.panes = panes
+	for id, pane in pairs(panes) do
+		local agent = agents[id]
+		local is_omp, surface = live_omp(cx, pane, agent)
+		if is_omp then
+			-- With a root selector, the SDK returns the selected node in main.
+			local draft = surface and surface.main and composer(surface.main)
+			local editor, blocked
+			if draft then
+				editor, blocked = empty_editor(draft)
 			end
+			if not agent or agent.state ~= "idle" or not editor or blocked then
+				cx:toast("warning", "OMP is busy or its composer is not empty and ready. Finish the work or use /exit.")
+				return true
+			end
+			request.exits[id] = { ev = "send", sf = surface.surface.id, id = editor, text = "/exit" }
 		end
 	end
-	if not next(exits) then
+	if not next(request.exits) then
 		return false
 	end
 
-	-- Send a command to the live composer, not keystrokes to a possibly returned shell.
-	for pane, event in pairs(exits) do
-		cx.session:event(pane, event)
+	-- Preflight the entire scope before sending to any live composer.
+	for id, event in pairs(request.exits) do
+		cx.session:event(id, event)
 	end
-	pending[tab] = request
-	wait_for_exit(cx, tab, request)
+	pending[request.session] = true
+	wait_for_exit(cx, request)
 	return true
 end
 
-tern.override("close_tab", function(cx)
-	local ok, handled = pcall(close_tab, cx)
-	if not ok then
-		cx:toast("warning", "Could not request a graceful OMP exit; tab kept open.")
-		tern.log.warn(tostring(handled))
-		return true
-	end
-	return handled
-end)
+local function override_close(command, scope)
+	tern.override(command, function(cx)
+		local request = { command = command, scope = scope, exits = {}, remaining = timeout }
+		local ok, handled = pcall(function()
+			local session = current_session(cx)
+			if not session or session.locked then
+				return false
+			end
+			if pending[session.id] then
+				return true
+			end
+			request.session = session.id
+			if command == "close_tab" then
+				request.tab = focused_tab(cx)
+				if not request.tab then
+					return false
+				end
+			end
+			return close(cx, session, request)
+		end)
+		if not ok then
+			if request.session then
+				pending[request.session] = nil
+			end
+			warn(cx, request, "Could not request a graceful OMP exit")
+			tern.log.warn(tostring(handled))
+			return true
+		end
+		return handled
+	end)
+end
+
+override_close("close_tab", "tab")
+override_close("close_session", "session")
