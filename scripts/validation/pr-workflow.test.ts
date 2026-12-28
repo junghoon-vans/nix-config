@@ -129,6 +129,31 @@ for (const state of ["MERGED", "CLOSED"]) {
   });
 }
 
+test("manual flush cleans terminal reports only, including mixed flush-all results and the shell bridge", async () => {
+  const omp = session();
+  const report = (n: number, state: string) =>
+    `[PR Monitor] [example/repo#${n}](https://github.com/example/repo/pull/${n}) — "Test" — ${state}\n- Monitor stopped: PR ${state.toLowerCase()}`;
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo");
+  for (const n of [7, 8, 9]) {
+    omp.remote.url = `https://github.com/example/repo/pull/${n}`;
+    await omp.run("share", { prUrl: omp.remote.url });
+  }
+  const merged = report(7, "MERGED");
+  const flush = { toolName: "pr_monitor", input: { action: "flush" }, content: [{ type: "text", text: merged }] };
+  await omp.event({ ...flush, input: { action: "stop" } });
+  await omp.event({ ...flush, isError: true });
+  await omp.event({ ...flush, content: [{ type: "text", text: `${merged}\n(note: refresh failed — stale data)` }] });
+  const claim = (n: number) => readFile(join(dir, String(n), "opened.claim.json"), "utf8");
+  expect(JSON.parse(await claim(7)).channel).toBe(channel);
+  await omp.event({ ...flush, content: [{ type: "text", text: `${merged}\n\nexample/repo#8: flush failed\n\n${report(9, "CLOSED")}` }] });
+  await expect(claim(7)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(claim(9)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(JSON.parse(await claim(8)).channel).toBe(channel);
+  await omp.event({ toolName: "bash", input: { command: "pr_monitor flush --pr example/repo#8" },
+    content: [{ type: "text", text: report(8, "CLOSED") }] });
+  await expect(claim(8)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
   const omp = session();
   const toolName = "mcp__github_create_pull_request";

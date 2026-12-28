@@ -401,13 +401,10 @@ ${org ? "" : `<label>Routing <select name="mode">
   const lastReply = new Map<string, string>();
   let registry: { session: string; at: number; names: string[] } | undefined;
   let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
-  pi.on("message_end", async ({ message }, ctx) => {
-    if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted() || message.role !== "custom" ||
-        message.customType !== "pr-monitor" || typeof message.content !== "string") return;
-
-    // A manual stop or a failed poll is not a terminal PR state.
-    const report = /^\[PR Monitor\] \[([^\]]+)\]\((\S+)\) — "[^\n]*" — (MERGED|CLOSED)\n/.exec(message.content);
-    if (!report || !message.content.trimEnd().endsWith(`\n- Monitor stopped: PR ${report[3].toLowerCase()}`)) return;
+  async function cleanupTerminalReport(text: string, warn: (message: string) => void) {
+    // A manual stop or a failed refresh (including a stale report with a warning) is not terminal.
+    const report = /^\[PR Monitor\] \[([^\]]+)\]\((\S+)\) — "[^\n]*" — (MERGED|CLOSED)\n/.exec(text);
+    if (!report || !text.trimEnd().endsWith(`\n- Monitor stopped: PR ${report[3].toLowerCase()}`)) return;
     const pr = pullRequest(report[2]);
     if (!pr || report[1].toLowerCase() !== `${pr.repo}#${pr.number}`) return;
 
@@ -416,12 +413,29 @@ ${org ? "" : `<label>Routing <select name="mode">
     try {
       await rm(stateDirectory(pr), { recursive: true, force: true });
     } catch {
-      ctx.ui.notify(`Could not remove local Slack delivery records for ${pr.url}.`, "warning");
+      warn(`Could not remove local Slack delivery records for ${pr.url}.`);
     }
+  }
+
+  pi.on("message_end", async ({ message }, ctx) => {
+    if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted() || message.role !== "custom" ||
+        message.customType !== "pr-monitor" || typeof message.content !== "string") return;
+    await cleanupTerminalReport(message.content, warning => ctx.ui.notify(warning, "warning"));
   });
 
   pi.on("tool_result", async (event, ctx) => {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
+    // Manual flush returns reports to its caller instead of sending custom messages.
+    if ((event.toolName === "pr_monitor" && event.input.action === "flush") ||
+        (event.toolName === "bash" && /^pr_monitor\s+flush\s+--pr(?:=|\s+)["']?[\w./:#-]+["']?\s*$/.test(event.input.command))) {
+      const output = event.content[0];
+      if (event.isError || output?.type !== "text" ||
+          (event.toolName === "bash" && (event.details?.exitCode || event.details?.outputIncomplete))) return;
+      for (const report of output.text.split("\n\n")) {
+        await cleanupTerminalReport(report, warning => ctx.ui.notify(warning, "warning"));
+      }
+      return;
+    }
     if (event.toolName === "bash" && event.input.command === "o2ctl mcp list") {
       registry = undefined;
       const text = event.content[0];
