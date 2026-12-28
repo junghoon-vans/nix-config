@@ -256,6 +256,15 @@ test("saving only the preview preference retains inherited routing", async () =>
   expect((await omp.run("share")).details).toMatchObject({ channel, hideLinkPreviews: true });
   await omp.setup({
     async formDialog(html) {
+      expect(html).toContain('value="inherit" selected>Use organization default');
+      return { data: { mode: "inherit", channel: "", previewMode: "inherit" } };
+    },
+    async confirm() { return true; },
+    notify() {},
+  }, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/*": owner });
+  await omp.setup({
+    async formDialog(html) {
       expect(html.match(/>Keep Slack defaults<\/option>/g)).toHaveLength(1);
       return undefined;
     },

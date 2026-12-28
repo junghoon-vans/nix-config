@@ -274,7 +274,8 @@ export default function prWorkflow(pi: ExtensionAPI): void {
           ? value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
           : "";
         let fields = {
-          mode: !org && previous === null ? "block" : inherited && !previous ? "inherit" : "custom",
+          mode: !org && previous === null ? "block" :
+            inherited && !Object.keys(previous ?? {}).some(field => field !== "hideLinkPreviews") ? "inherit" : "custom",
           channel: previous?.channel,
           workspace: previous?.workspace ?? "",
           mcpServer: previous?.mcpServer ?? "",

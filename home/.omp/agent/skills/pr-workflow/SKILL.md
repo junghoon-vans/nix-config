@@ -36,7 +36,7 @@ When `hideLinkPreviews` is true, dismiss preview cards in the composer if presen
 
 ## Local setup
 
-Run `/pr-workflow` in OMP to configure the current repository, or `/pr-workflow owner/repo` to choose another one. Select **Override channel or templates** and set only the fields that differ from the organization default. Select **Never share this repository** to block it even when an organization default is active, or **Use organization default** to remove a repository override or block.
+Run `/pr-workflow` in OMP to configure the current repository, or `/pr-workflow owner/repo` to choose another one. Select **Override repository settings** to customize routing or templates, **Never share this repository** to block sharing, or **Use organization default** to inherit routing. Link previews can be overridden independently while inheriting; select **Follow organization setting** to clear the preview override too.
 
 Run `/pr-workflow org <name>` for an organization default, or `/pr-workflow owner <login>` for a personal GitHub namespace. OMP verifies the GitHub account and asks for confirmation before broadening delivery. This covers every repository under that account unless it has an override or block. Clear the account-wide channel to remove that default without removing repository settings. Saving does not send a message or move existing threads.
 
