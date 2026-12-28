@@ -13,7 +13,7 @@ const timePattern = /^\d+\.\d{6}$/;
 const messageType = "nix-config.pr-workflow";
 const defaultTemplates = {
   share: "PR for review: {{pr_url}}",
-  request_rereview: "Review feedback addressed. Please re-review: {{pr_url}}",
+  request_rereview: "Please take another look: {{pr_url}}",
 };
 
 type PullRequest = { repo: string; number: string; url: string };
@@ -512,14 +512,14 @@ ${org ? "" : `<label>Routing <select name="mode">
         if (view.code !== 0) return;
         const { url, state, isDraft, headRefOid: head } = JSON.parse(view.stdout);
         if (typeof url !== "string" || pullRequest(url)?.url !== target.url || state !== "OPEN" || isDraft !== false ||
-            typeof head !== "string" || !headPattern.test(head) || head === opening.head ||
+            typeof head !== "string" || !headPattern.test(head) ||
             await readJson<Claim>(join(dir, `${head}.claim.json`))) return;
         const replyUrl = receipt[1];
         if (lastReply.get(target.url) === replyUrl) return;
         lastReply.set(target.url, replyUrl);
         pi.sendMessage({
           customType: messageType,
-          content: `Monitor reply posted: ${replyUrl}. After the batch, read skill://pr-workflow and assess whether the pushed changes at ${head} actually addressed the review and are ready for re-review. A reply alone is not approval. Only if ready, request Slack re-review once for ${target.url} at this head in the original thread. Otherwise skip.`,
+          content: `Monitor reply posted: ${replyUrl}. Read skill://pr-workflow and request Slack re-review once for ${target.url} at ${head} in the original thread. Do not wait for CI or require a new commit.`,
           display: true,
         }, { deliverAs: "aside" });
         return;
@@ -643,7 +643,6 @@ ${org ? "" : `<label>Routing <select name="mode">
             if (!opening || opening.channel !== channel || opening.workspace !== workspace || !timePattern.test(opening.ts)) {
               return result("No recorded Slack thread on the configured channel and workspace; do not send a new channel message.");
             }
-            if (opening.head === head) return result("No new head since the PR was shared; do not request re-review.");
             slot = head;
             threadTs = opening.ts;
           }
