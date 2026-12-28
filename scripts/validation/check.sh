@@ -17,7 +17,6 @@ bash_scripts=(
   scripts/ego/check-migration.sh
   scripts/homebrew/patch-runtime.sh
   scripts/homebrew/check-runtime.sh
-  scripts/hermes/build-gateway-app.sh
   scripts/homebrew/update.sh
   scripts/karabiner/seed-config.sh
   scripts/nix/bootstrap.sh
@@ -46,7 +45,6 @@ python3 -B -m unittest discover -s scripts/maintenance -p 'test_*.py'
 homebrew_store="$(nix build --no-link --print-out-paths .#homebrew)"
 export HOMEBREW_TEST_BREW="$homebrew_store/bin/brew"
 python3 -B -m unittest discover -s scripts/updates -p 'test_*.py'
-python3 -B -m unittest discover -s scripts/hermes -p 'test_*.py'
 python3 -B -m unittest discover -s scripts/homebrew -p 'test_*.py'
 python3 -B scripts/validation/check-doc-version-drift.py
 python3 -B scripts/validation/check-release-pins.py

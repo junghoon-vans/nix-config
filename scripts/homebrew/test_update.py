@@ -73,7 +73,7 @@ esac''')
         self.assertFalse((self.root / "activated").exists())
 
     def test_package_flags_and_package_lists_are_rejected_before_upgrade(self):
-        for package in ("--force", "hermes-agent neovim"):
+        for package in ("--force", "jq neovim"):
             with self.subTest(package=package):
                 self.assertNotEqual(self.run_make("brew-upgrade", f"PACKAGE={package}").returncode, 0)
                 self.assertFalse((self.root / "upgraded").exists())

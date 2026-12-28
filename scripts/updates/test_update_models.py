@@ -21,16 +21,12 @@ class ModelSelectionTests(unittest.TestCase):
         self.evidence = self.root / "evidence.json"
         self.body = self.root / "report.md"
         self.write("release-pins.json", json.dumps({"omp": {"version": "18.16.0", "hash": "unchanged"}}))
-        self.write("flake.lock", json.dumps({"nodes": {"hermes-agent": {"locked": {
-            "type": "github", "owner": "NousResearch", "repo": "hermes-agent", "rev": "a" * 40}}}}))
         self.write("home/.omp/agent/config.yml", "# preserve comment\nmodelRoles:\n  default: 'openai-codex/gpt-6.9-terra:high'\n  other: openai/gpt-6.9-terra\n")
-        self.write("modules/hermes.nix", 'backends.model_map = { options = [ { name = "native"; provider = "openai-codex"; model = "gpt-6.9-terra"; } ]; };\n')
-        self.before = {p: (self.root / p).read_text() for p in (*updater.TARGETS.values(), "release-pins.json", "flake.lock")}
+        self.before = {p: (self.root / p).read_text() for p in (*updater.TARGETS.values(), "release-pins.json")}
         self.models = ["gpt-6.9-terra", "gpt-6.10-terra", "gpt-6.11-sol", "gpt-7-terra-preview"]
         self.data = {"schema_version": 1, "observed_at": datetime.now(timezone.utc).isoformat(), "errors": [], "sources": []}
         for client, repo, path, pin in (
             ("omp", "can1357/oh-my-pi", "packages/catalog/src/models.json", "v18.16.0"),
-            ("hermes", "NousResearch/hermes-agent", "hermes_cli/codex_models.py", "a" * 40),
         ):
             self.data["sources"].append({"client": client, "provider": "openai-codex", "kind": "static-catalog", "role": "support", "pin_revision": pin, "revision": "a" * 40, "url": f"https://raw.githubusercontent.com/{repo}/{'a' * 40}/{path}", "models": self.models})
 
@@ -56,33 +52,11 @@ class ModelSelectionTests(unittest.TestCase):
         changed, _ = self.run_update()
         self.assertEqual(changed, {})
 
-    def test_shared_sol_promotes_supported_consumers_and_blocks_unsupported_hermes(self):
-        for path in updater.TARGETS.values():
-            self.write(path, self.before[path].replace("gpt-6.9-terra", "gpt-6.1-sol").replace("gpt-6-sol", "gpt-6.1-sol"))
-        hermes = self.root / "modules/hermes.nix"
-        hermes.write_text(hermes.read_text().replace(
-            ']; };', '{ name = "worker"; provider = "omp-acp"; model = "openai-codex/gpt-6.1-sol:high"; } ]; };',
-        ))
-        original_hermes = hermes.read_text()
-        for row in self.data["sources"]:
-            row["models"] = ["gpt-6.1-sol"] + (["gpt-6.2-sol"] if row["client"] != "hermes" else [])
-        changed, report = self.run_update()
-        self.assertEqual(set(p.relative_to(self.root).as_posix() for p in changed), {
-            "home/.omp/agent/config.yml", "modules/hermes.nix",
-        })
-        self.assertEqual(hermes.read_text(), original_hermes.replace(
-            "openai-codex/gpt-6.1-sol:high", "openai-codex/gpt-6.2-sol:high",
-        ))
-        report_text = "\n".join(report)
-        self.assertIn("`omp`: `gpt-6.1-sol` → `gpt-6.2-sol`", report_text)
-        self.assertIn("hermes: gpt-6.1-sol → gpt-6.2-sol: blocked by hermes", report_text)
-        self.assertEqual(self.run_update()[0], {})
-
     def test_invalid_evidence_never_changes_configuration(self):
         mutations = (
             lambda: self.data.update(observed_at=(datetime.now(timezone.utc) - timedelta(days=3)).isoformat()),
             lambda: self.data["sources"][0].update(pin_revision="v0.0.1"),
-            lambda: self.data["sources"][1].update(revision="b" * 40),
+            lambda: self.data["sources"][0].update(revision="b" * 40),
             lambda: self.data["sources"][0].pop("pin_revision"),
             lambda: self.data["sources"].append(self.data["sources"][0].copy()),
         )
@@ -94,39 +68,6 @@ class ModelSelectionTests(unittest.TestCase):
                 self.run_update()
             for path, text in self.before.items():
                 self.assertEqual((self.root / path).read_text(), text)
-
-    def test_hermes_codex_metadata_requires_the_same_revision_and_exact_union(self):
-        hermes = self.data["sources"][1]
-        metadata_url = f"https://raw.githubusercontent.com/NousResearch/hermes-agent/{'a' * 40}/agent/model_metadata.py"
-        hermes.update(
-            kind="static-catalog+codex-metadata",
-            catalog_models=self.models[:1],
-            metadata_models=self.models[1:],
-            metadata_url=metadata_url,
-        )
-        for mismatch in (
-            {"metadata_url": metadata_url.replace("a" * 40, "b" * 40)},
-            {"metadata_models": self.models[2:]},
-        ):
-            with self.subTest(mismatch=mismatch):
-                original = hermes.copy()
-                hermes.update(mismatch)
-                with self.assertRaisesRegex(ValueError, "invalid Codex metadata provenance"):
-                    self.run_update()
-                hermes.update(original)
-
-        changed, _ = self.run_update()
-        self.assertIn(self.root / "modules/hermes.nix", changed)
-        self.assertIn('model = "gpt-6.10-terra"', (self.root / "modules/hermes.nix").read_text())
-
-    def test_missing_hermes_support_does_not_block_other_consumers(self):
-        self.data["sources"] = [source for source in self.data["sources"] if source["client"] != "hermes"]
-        changed, report = self.run_update()
-        self.assertEqual(set(p.relative_to(self.root).as_posix() for p in changed), {
-            "home/.omp/agent/config.yml",
-        })
-        self.assertEqual((self.root / "modules/hermes.nix").read_text(), self.before["modules/hermes.nix"])
-        self.assertIn("blocked by hermes", "\n".join(report))
 
     def test_ambiguous_numeric_alias_is_not_selected(self):
         for row in self.data["sources"]:
@@ -152,22 +93,15 @@ class ModelSelectionTests(unittest.TestCase):
             self.before[path] + "  wm: 'openai-codex/gpt-6.10-terra-wm:medium'\n",
         )
 
-    def test_consumers_select_independent_highest_successors_atomically(self):
+    def test_omp_roles_select_highest_successor_atomically(self):
         omp_path = "home/.omp/agent/config.yml"
         self.write(omp_path, self.before[omp_path] + "  deep: openai-codex/gpt-6.8-terra:medium\n")
-        for row in self.data["sources"]:
-            row["models"] = ["gpt-6.9-terra", "gpt-6.10-terra"]
-            if row["client"] == "omp":
-                row["models"] += ["gpt-6.11-terra"]
+        self.data["sources"][0]["models"] = ["gpt-6.9-terra", "gpt-6.10-terra", "gpt-6.11-terra"]
         changed, _ = self.run_update()
-        self.assertEqual(set(p.relative_to(self.root).as_posix() for p in changed), {
-            omp_path, "modules/hermes.nix",
-        })
+        self.assertEqual(set(changed), {self.root / omp_path})
         self.assertEqual((self.root / omp_path).read_text(),
                          "# preserve comment\nmodelRoles:\n  default: 'openai-codex/gpt-6.11-terra:high'\n"
                          "  other: openai/gpt-6.9-terra\n  deep: openai-codex/gpt-6.11-terra:medium\n")
-        self.assertEqual((self.root / "modules/hermes.nix").read_text(),
-                         self.before["modules/hermes.nix"].replace("gpt-6.9-terra", "gpt-6.10-terra"))
 
     def test_omp_compatibility_aggregate_requires_matching_provenance_and_reports_tier(self):
         omp = next(source for source in self.data["sources"] if source["client"] == "omp")
@@ -200,7 +134,6 @@ class ModelSelectionTests(unittest.TestCase):
             'provider "openai-codex" { models "gpt-6.10-terra" {} }\n',
         )
         self.write("fixtures/omp/packages/catalog/src/models.json", json.dumps(compact))
-        self.write("fixtures/hermes/hermes_cli/codex_models.py", "DEFAULT_CODEX_MODELS = " + repr(self.models))
         collect = subprocess.run([sys.executable, "-B", str(SCRIPTS / "collect-model-support.py"), "--root", str(self.root), "--fixture-dir", str(self.root / "fixtures"), "--output", str(self.evidence)], capture_output=True, text=True, timeout=10)
         self.assertEqual(collect.returncode, 0, collect.stderr)
         command = [sys.executable, "-B", str(SCRIPTS / "update-models.py"), "--root", str(self.root), "--evidence", str(self.evidence), "--body-file", str(self.body)]
@@ -211,7 +144,6 @@ class ModelSelectionTests(unittest.TestCase):
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
         self.assertEqual((self.root / "home/.omp/agent/config.yml").read_text(), self.before["home/.omp/agent/config.yml"].replace("openai-codex/gpt-6.9-terra", "openai-codex/gpt-6.10-terra"))
         self.assertEqual((self.root / "release-pins.json").read_text(), self.before["release-pins.json"])
-        self.assertEqual((self.root / "flake.lock").read_text(), self.before["flake.lock"])
         self.assertIn("gpt-6.10-terra", self.body.read_text())
         self.assertIn("NOT VERIFIED", self.body.read_text())
 
@@ -225,7 +157,9 @@ class ModelSelectionTests(unittest.TestCase):
             subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, timeout=10)
 
     def test_check_base_ref_ignores_unchanged_gaps_but_rejects_new_unsupported_id(self):
+        self.write("modules/hermes.nix", 'model = "gpt-6-sol";\n')
         self.commit_fixture_base()
+        (self.root / "modules/hermes.nix").unlink()
         changed, _ = self.run_update(check=True, base_ref="HEAD")
         self.assertEqual(changed, {})
         path = "home/.omp/agent/config.yml"

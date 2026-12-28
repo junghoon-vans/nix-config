@@ -22,10 +22,10 @@ class ConfigurationChangeDetection(unittest.TestCase):
             (["README.md", "docs/activation.md"], "static"),
             (["docs/apps.md"], "darwin"),
             (["docs/skills.md", "README.md"], "darwin"),
-            (["skills/local/SKILL.md", "modules/hermes.nix"], "darwin"),
+            (["skills/local/SKILL.md", "modules/languages/gno.nix"], "darwin"),
             (["skills/local/SKILL.md", "README.md"], "darwin"),
             (["release-pins.json"], "darwin"),
-            (["tests/hermes/test_packaged_runtime.py"], "darwin"),
+            (["scripts/updates/test_dependency_report.py"], "darwin"),
             ([".github/workflows/validate.yml"], "darwin"),
             ([".github/scripts/require-nix-validation"], "darwin"),
             (["scripts/validation/check.sh"], "darwin"),
@@ -40,13 +40,13 @@ class ConfigurationChangeDetection(unittest.TestCase):
         self.check_paths(["skills/local/SKILL.md"], "apm", delete=True)
 
     def test_deleted_configuration_does_not_qualify(self):
-        self.check_paths(["modules/hermes.nix"], "darwin", delete=True)
+        self.check_paths(["modules/languages/gno.nix"], "darwin", delete=True)
 
     def test_configuration_moved_into_skills_does_not_qualify(self):
-        self.check_paths(["modules/hermes.nix", "skills/local/SKILL.md"], "darwin", rename=True)
+        self.check_paths(["modules/languages/gno.nix", "skills/local/SKILL.md"], "darwin", rename=True)
 
     def test_configuration_moved_into_docs_does_not_take_static_path(self):
-        self.check_paths(["modules/hermes.nix", "docs/moved.md"], "darwin", rename=True)
+        self.check_paths(["modules/languages/gno.nix", "docs/moved.md"], "darwin", rename=True)
 
     def check_paths(self, paths, profile, delete=False, rename=False):
         with tempfile.TemporaryDirectory(prefix="configuration-ci-") as directory:

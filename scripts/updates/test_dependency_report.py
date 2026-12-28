@@ -20,28 +20,28 @@ class DependencyReportTests(unittest.TestCase):
         self.assertIsNone(self.report("flake.lock", old, new)[0]["compare"])
 
     def test_flake_source_is_primary_even_when_lock_metadata_disagrees(self):
-        before = '{ inputs.hermes-agent.url = "github:NousResearch/hermes-agent/v0.22.5"; }'
+        before = '{ inputs.tool-agent.url = "github:example/tool-agent/v0.22.5"; }'
         after = before.replace("v0.22.5", "v0.22.6")
         lock = {"root": "root", "nodes": {
-            "root": {"inputs": {"hermes-agent": "hermes", "nixpkgs": "root-nixpkgs"}},
-            "hermes": {"original": {"ref": "stale-ref"}, "locked": {"rev": "old"}},
+            "root": {"inputs": {"tool-agent": "tool", "nixpkgs": "root-nixpkgs"}},
+            "tool": {"original": {"ref": "stale-ref"}, "locked": {"rev": "old"}},
             "root-nixpkgs": {"locked": {"rev": "unchanged"}},
             "nixpkgs": {"locked": {"rev": "old-transitive"}},
         }}
         updated = copy.deepcopy(lock)
-        updated["nodes"]["hermes"]["locked"]["rev"] = "new"
+        updated["nodes"]["tool"]["locked"]["rev"] = "new"
         updated["nodes"]["nixpkgs"]["locked"]["rev"] = "new-transitive"
         rows = collect_rows(
             {"flake.nix": before, "flake.lock": json.dumps(lock)},
             {"flake.nix": after, "flake.lock": json.dumps(updated)},
         )
-        self.assertEqual(render_title(rows), "chore(deps): update Hermes to v0.22.6")
+        self.assertEqual(render_title(rows), "chore(deps): update flake input tool-agent to v0.22.6")
         body = render_body(rows)
         primary, locks = body.split("### Flake lock details")
         self.assertIn("flake.nix", primary)
-        self.assertIn("github:NousResearch/hermes-agent/v0.22.5", primary)
-        self.assertIn("github:NousResearch/hermes-agent/v0.22.6", primary)
-        self.assertIn("https://github.com/NousResearch/hermes-agent/compare/v0.22.5...v0.22.6", primary)
+        self.assertIn("github:example/tool-agent/v0.22.5", primary)
+        self.assertIn("github:example/tool-agent/v0.22.6", primary)
+        self.assertIn("https://github.com/example/tool-agent/compare/v0.22.5...v0.22.6", primary)
         self.assertNotIn("stale-ref", primary)
         self.assertIn("rev: new", locks)
         self.assertNotIn("root-nixpkgs", body)
@@ -121,8 +121,8 @@ class DependencyReportTests(unittest.TestCase):
         self.assertIn("VendorHash: new", rows[0]["next"])
         self.assertEqual(render_title(rows), "chore(deps): update gno")
 
-    def test_homebrew_hermes_and_dependabot_include_transitive_lock_nodes(self):
-        for owner in ("homebrew-core", "hermes-agent", "nixpkgs"):
+    def test_flake_inputs_include_transitive_lock_nodes(self):
+        for owner in ("homebrew-core", "tool-agent", "nixpkgs"):
             with self.subTest(owner=owner):
                 old = {"root": "root", "nodes": {
                     "root": {"inputs": {owner: owner}},
@@ -140,12 +140,12 @@ class DependencyReportTests(unittest.TestCase):
                 self.assertIn("https://example.test/new", rows[1]["next"])
                 self.assertIsNone(rows[1]["compare"])
                 self.assertEqual(render_title(rows), f"chore(deps): update flake input {owner}")
-    def test_hermes_tag_and_missing_lock_version_metadata_stay_distinct(self):
-        old = {"nodes": {"hermes-agent": {"original": {"ref": "v0.20.0"},
-                                         "locked": {"type": "github", "owner": "NousResearch", "repo": "hermes-agent", "rev": "old"}}}}
+    def test_tag_and_missing_lock_version_metadata_stay_distinct(self):
+        old = {"nodes": {"tool-agent": {"original": {"ref": "v0.20.0"},
+                                         "locked": {"type": "github", "owner": "example", "repo": "tool-agent", "rev": "old"}}}}
         new = copy.deepcopy(old)
-        new["nodes"]["hermes-agent"]["original"]["ref"] = "v0.21.0"
-        new["nodes"]["hermes-agent"]["locked"]["rev"] = "new"
+        new["nodes"]["tool-agent"]["original"]["ref"] = "v0.21.0"
+        new["nodes"]["tool-agent"]["locked"]["rev"] = "new"
         rows = self.report("flake.lock", old, new)
         self.assertIn("declared ref: v0.20.0", rows[0]["previous"])
         self.assertIn("declared ref: v0.21.0", rows[0]["next"])
@@ -154,31 +154,31 @@ class DependencyReportTests(unittest.TestCase):
 
     def test_root_aliases_not_node_suffixes_determine_direct_targets(self):
         old = {"root": "entry", "nodes": {
-            "entry": {"inputs": {"hermes-agent": "hermes", "nixpkgs": "nixpkgs_2",
+            "entry": {"inputs": {"tool-agent": "tool", "nixpkgs": "nixpkgs_2",
                                   "home-manager": "home-manager_2"}},
-            "hermes": {"locked": {"rev": "old-hermes"}, "inputs": {"nixpkgs": "nixpkgs"}},
+            "tool": {"locked": {"rev": "old-tool"}, "inputs": {"nixpkgs": "nixpkgs"}},
             "nixpkgs": {"locked": {"rev": "old-transitive"}},
             "nixpkgs_2": {"locked": {"rev": "root-pin"}},
             "home-manager_2": {"locked": {"rev": "home-pin"}},
         }}
         new = copy.deepcopy(old)
-        new["nodes"]["hermes"]["locked"]["rev"] = "new-hermes"
+        new["nodes"]["tool"]["locked"]["rev"] = "new-tool"
         new["nodes"]["nixpkgs"]["locked"]["rev"] = "new-transitive"
         rows = self.report("flake.lock", old, new)
-        self.assertEqual(render_title(rows), "chore(deps): update flake input hermes-agent")
+        self.assertEqual(render_title(rows), "chore(deps): update flake input tool-agent")
         self.assertEqual([r["dependency"] for r in rows],
-                         ["flake input hermes-agent", "transitive flake node nixpkgs"])
+                         ["flake input tool-agent", "transitive flake node nixpkgs"])
         body = render_body(rows)
         direct, transitive = body.split("### Transitive flake lock changes")
         self.assertIn("### Direct dependency updates", direct)
-        self.assertIn("flake input hermes-agent", direct)
+        self.assertIn("flake input tool-agent", direct)
         self.assertNotIn("nixpkgs", direct)
         self.assertIn("transitive flake node nixpkgs", transitive)
         self.assertIn("not updates to same-named root inputs", transitive)
         new["nodes"]["nixpkgs_2"]["locked"]["rev"] = "new-root-pin"
         new["nodes"]["home-manager_2"]["locked"]["rev"] = "new-home-pin"
         self.assertEqual(render_title(self.report("flake.lock", old, new)),
-                         "chore(deps): update flake input hermes-agent, flake input home-manager, flake input nixpkgs")
+                         "chore(deps): update flake input home-manager, flake input nixpkgs, flake input tool-agent")
 
     def test_follows_alias_and_node_renaming_preserve_input_identity(self):
         old = {"root": "root", "nodes": {
@@ -292,7 +292,7 @@ class DependencyReportTests(unittest.TestCase):
              'dependencies:\n- repo_url: org/first\n  version: v1\n  resolved_commit: new\n- repo_url: org/second\n  resolved_commit: same\n',
              "APM lock org/first", "APM lock org/second", "resolved_commit: old", "resolved_commit: new"),
         ]
-        for owner in ("homebrew-core", "hermes-agent"):
+        for owner in ("homebrew-core", "tool-agent"):
             before = {"root": "root", "nodes": {
                 "root": {"inputs": {owner: owner}},
                 owner: {"original": {"ref": "v1"}, "locked": {"rev": "old", "narHash": "old"}},

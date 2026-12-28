@@ -1,7 +1,7 @@
 ---
 name: nix-update-ci-review
 description: >-
-  Reviews recurring dependency-update CI failures in nix-config: scheduled updater jobs, Dependabot flake PRs, APM frozen deployment, and Hermes/OMP runtime compatibility. Use for “최근 업데이트 CI 에러”, “업데이트 PR 검토”, dependency bump validation, or preventing repeat updater failures. Not for model selection or live workstation activation.
+  Reviews recurring dependency-update CI failures in nix-config: scheduled updater jobs, Dependabot flake PRs, and APM frozen deployment. Use for “최근 업데이트 CI 에러”, “업데이트 PR 검토”, dependency bump validation, or preventing repeat updater failures. Not for model selection or live workstation activation.
 ---
 
 # Nix update CI review
@@ -30,11 +30,9 @@ Entry: the candidate and failure are identified. Route by evidence, not by the P
 | --- | --- |
 | Darwin release mismatch | Run `python3 -B scripts/validation/check-darwin-release-refs.py`. Compare the root Nixpkgs, nix-darwin, and Home Manager release refs (`flake.nix` and `flake.lock`). Do not disable upstream version checks to make a mismatched lock evaluate. |
 | APM frozen or receipt failure | Compare the pinned and candidate APM in the isolated check in `scripts/apm/check.sh`. Verify valid reinstall, edited-file preservation, and refusal without writes for mismatched ownership. Check upstream receipt schema and selector changes before changing expectations. Keep an unsafe candidate out of the deployed pins. |
-| Hermes import/registration failure | Compare the tagged upstream implementation with `tests/hermes/test_packaged_runtime.py`. Prefer supported entry points; retain coverage of real MCP allowlists, provider routing, removed-option refusal, and actual packaged tool exposure. Verify any Darwin pnpm hash correction against the exact Hermes revision. |
-| OMP ACP prompt/retry failure | Use the packaged loopback fixture in `tests/hermes/test_packaged_runtime.py` and inspect child diagnostics, request counts, and candidate protocol changes. Separate a fixture contract change from a production routing break. Do not use real provider credentials or paid inference in CI. |
 | Other | Find the first failed step, compare the precise candidate with the known-good pin, and reproduce through the narrowest existing consumer check. Separate transient infrastructure errors from repeatable regressions. |
 
-Example: `update dependencies` is red, but only `fixed-releases (apm)` failed and the Hermes updater is green. Report APM generation as failed and inspect the Hermes PR's `validate` separately; do not claim the Hermes candidate passed runtime validation.
+Example: `update dependencies` is red, but only `fixed-releases (apm)` failed and the Gno updater is green. Report APM generation as failed and inspect the Gno PR's `validate` separately; do not claim the Gno candidate passed validation.
 
 Exit: each failure has a verified fix, or a named blocker with the current good pin preserved. Prefer a targeted regression gate or better boundary diagnostics over suppressing a check or increasing retries.
 
@@ -42,7 +40,7 @@ Exit: each failure has a verified fix, or a named blocker with the current good 
 
 Entry: the review is complete or a final repair diff is ready.
 
-1. For repairs, follow the repository's final-tree checks: diff review, `git diff --check`, doc-version guard, `make check`, and the applicable both-host Nix evaluations/builds, packaged Hermes runtime, or isolated APM check. A passing narrow check does not replace one of these gates.
+1. For repairs, follow the repository's final-tree checks: diff review, `git diff --check`, doc-version guard, `make check`, and the applicable both-host Nix evaluations/builds or isolated APM check. A passing narrow check does not replace one of these gates.
 2. Do not push, merge, close automation PRs, dispatch workflows, or activate macOS merely to review. When publication is requested, use a repair branch, verify the published SHA and CI status, and do not rewrite bot-owned branches. A task-branch updater dispatch is preview-only; it does not prove scheduled `main` ran.
 3. Report exact checks run and outcomes; distinguish local builds, pending remote checks, and live activation. Name any superseded bot PRs and user-only actions (such as merge approval or explicit workstation activation). If no user action is needed for CI, say so.
 

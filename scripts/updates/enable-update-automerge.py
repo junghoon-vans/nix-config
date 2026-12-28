@@ -21,7 +21,6 @@ UPDATE_PATHS = {
         for package in ("bun", "gnomcp", "omp")
     },
     "automation/update-gno": {"modules/languages/gno.nix"},
-    "automation/update-hermes": {"flake.nix", "flake.lock", "modules/hermes-pnpm-hashes.json"},
     "automation/update-apm-skills": {"apm.yml", "apm.lock.yaml", "docs/skills.md"},
     "automation/update-npm-mcps": {"home/.omp/agent/mcp.json"},
 }

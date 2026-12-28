@@ -12,7 +12,6 @@ updates the input graph; review every lockfile change as a dependency update.
 | `home-manager` | Home-directory configuration |
 | `nix-homebrew` | Declarative Homebrew taps and inventory |
 | `protobuf36` | Flake-pinned Protobuf source |
-| `hermes-agent`, `hermes-omp-acp` | Upstream Hermes messaging package and pinned external ACP delegator source |
 | `oh-my-zsh`, `spaceship-prompt`, `zsh-*` | Shell framework, theme, and plugins |
 | `zed-gno` | Zed Gno extension source |
 | `homebrew-core`, `homebrew-cask` | Homebrew repositories and taps |
@@ -34,7 +33,6 @@ keep compatibility-sensitive revisions and dependency hashes in their Nix module
 | gnopls | `gnoplsRev` | `modules/languages/gno.nix` | Source build with pinned Go dependencies |
 | Zed Gno WASI adapter | Release URL and hash | `modules/home-manager.nix` | Architecture-independent WebAssembly |
 | gnomcp | `release-pins.json` | `modules/mcp/gnomcp.nix` | Local stdio MCP server |
-| Hermes | Tagged `hermes-agent`, commit-pinned `hermes-omp-acp` + `flake.lock` hashes | `flake.nix`, `modules/hermes.nix` | Upstream messaging package with ACP SDK and external delegator; Apple Silicon macOS |
 
 Sem's `sem-code-review` skill is separately pinned by APM without the upstream plugin,
 Weave skill, installers, or client permission files. Prefix review commands with
@@ -73,83 +71,6 @@ old managed app exists but neither external location has an executable bundled C
 The check does not install, copy, delete, launch, or change permissions on any app.
 Browser profiles and authentication state remain untouched. Without an external app,
 new hosts can still build/activate; `ego-browser` exits with installation guidance.
-Packaged Hermes checks exercise the real launcher with an isolated CLI fixture and verify
-missing-app diagnostics. They do not install the GUI or prove live browser availability;
-the pinned skill remains available without the external app.
-
-### Hermes
-
-Hermes and its messaging dependencies come from the upstream `hermes-agent` input.
-The commit-pinned `hermes-omp-acp` flake supplies the installed `omp-acp-provider`
-entry point and bundled skills. `flake.lock` records its immutable revision and
-integrity hash. Its upstream `lib.mkHermesPlugin { hermes = hermesBase; }` factory
-builds with the Hermes interpreter and validates the provider's wheel requirements
-against that host's sealed environment. Only the provider distribution is added
-through `extraPythonPackages`; no consumer dependency overrides are needed.
-The official ACP SDK comes from Hermes's sealed `messaging` and `acp` dependency
-groups, avoiding a duplicate SDK on the launcher's `PYTHONPATH`. The runtime check
-launches that installed wrapper and verifies distribution requirements,
-entry-point discovery, skills and loopback ACP. The provider commit includes the
-sealed-runtime factory missing from its previous release tag; changing this pin
-does not publish a new release.
-Upstream Hermes supports Apple Silicon macOS as a Tier 2 platform.
-
-The gateway uses the named `omp-worker` profile at `~/.hermes/profiles/omp-worker`, not the
-default profile. `omp-worker` is a profile name; the provider plugin ID remains
-`omp-acp-provider`. Home Manager owns the profile's `config.nix.yaml` and official
-`plugins/advanced-delegation` link. The former `plugins/omp-acp-provider` source link
-is no longer managed: discovery uses the installed Python entry point instead.
-On activation Home Manager removes its old managed link; no activation is needed to build.
-The private `.env`, authentication, sessions, and memories remain user-managed.
-Logs also live under this profile. The launchd label follows Hermes's
-official profile convention: `ai.hermes.gateway-omp-worker`.
-
-Only this profile sets the Hermes core provider key
-`providers.omp-acp.stale_timeout_seconds` to `1800` seconds for long-running OMP ACP calls.
-This is a fixed 30-minute stale cap, not an activity-reset timeout. It does not change
-the plugin settings, request timeout, other providers, or the default profile.
-
-Before moving an existing default profile, stop its gateway and use the official full
-backup/import commands. `profile create --clone-all` deliberately excludes session history
-and cron jobs, and profile export excludes credentials, so neither is a full-state migration:
-
-```sh
-hermes -p default gateway stop
-backup="$HOME/.local/state/hermes-migration/default-$(date +%Y%m%dT%H%M%S).zip"
-mkdir -p "$(dirname "$backup")"
-(umask 077; hermes backup --output "$backup" --keep 0)
-hermes profile create omp-worker --no-alias
-hermes -p omp-worker import "$backup" --force
-hermes -p default gateway uninstall
-hermes -p default config set SLACK_BOT_TOKEN ''
-hermes -p default config set SLACK_APP_TOKEN ''
-hermes profile use omp-worker
-```
-
-Keep the archive private: it includes credentials. The source history and memory remain
-available for rollback; the old service and its Slack tokens are retired so only the new
-profile owns the bot. Import preserves history data but does not rename default-profile
-session identities, so existing channel threads must not be assumed to continue the same
-session. Activation creates the profile if needed, installs the managed links, and overlays
-Nix-owned settings onto its writable configuration while preserving unrelated user settings.
-The gateway launches through the native Hermes CLI, which loads the profile's private `.env`;
-the former custom launch wrapper and default-profile cleanup activation are no longer used.
-
-Existing `~/.hermes/omp-worker` legacy task data is not automatically reattached to the
-delegator. Additional ACP permission requests are denied, not relayed to Slack; permitted tools
-retain their declared capabilities and may still write.
-
-Slack's `allow_bots = "mentions"` accepts bot/app messages only when they explicitly mention
-the assistant; existing mention requirements remain unchanged.
-
-To upgrade Hermes, select a reviewed release tag in the `hermes-agent` input URL, run
-`nix flake update hermes-agent`, and build both hosts before activation. Updating the lock
-without changing the tagged URL does not select a newer release. Wait for active coding tasks
-to finish before switching. `make brew-update` and `make brew-upgrade` do not manage Hermes;
-Homebrew cleanup stays disabled, so an installed Homebrew Hermes is not automatically removed.
-
-Changing this declaration does not activate the workstation. Activation remains a separate
-manual step after review.
 
 ## Language profiles
 
@@ -224,7 +145,7 @@ response fail the updater job rather than weakening this guard.
 Eligibility requires an open, non-draft PR authored by `nix-config-dependabot[bot]`, with
 both repositories exactly `junghoon-vans/nix-config`, base `main`, and the expected branch
 and head. The script's exact branch-to-path allowlist mirrors the updater calls in
-`update-dependencies.yml`: Homebrew, fixed releases, Gno, Hermes, tagged APM skills,
+`update-dependencies.yml`: Homebrew, fixed releases, Gno, tagged APM skills,
 npm MCPs, and Paseo plugins. Every changed file must be an existing modified allowlisted
 path. Empty, incomplete, renamed, added, deleted, and out-of-scope file sets are refused.
 Human-authored, fork, and unknown-branch PRs remain manual.
