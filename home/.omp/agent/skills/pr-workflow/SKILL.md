@@ -18,15 +18,21 @@ If GitHub CLI authentication is unavailable, run exactly `mcp-github pull_reques
 
 Only `<@USERID>` markers rendered from the route's mention list are intended as mentions. Use a sender that supports those exact IDs. In Ego Lite, resolve each ID to the corresponding Slack member through the workspace UI and verify the inserted mention before submitting. If the identity cannot be verified or the sender only supports literal text, stop before posting rather than guessing a name or sending a raw marker.
 
+Set `"hideLinkPreviews": true` in a route (or select **Hide link previews** in `/pr-workflow`) to hide previews without removing links. A repository can set `false` to override its owner default. Pass the claim's `hideLinkPreviews` to the sender for both share and re-review.
+
 ### Slack MCP delivery
 
 Use only the approved Slack MCP sender, and honor `mcpServer` when the claim names a server. When a claim names a workspace, verify the connected Slack identity matches that workspace before posting; stop if it cannot be verified. Use the exact `channel` and optional `threadTs` as Slack `thread_ts`, without broadcasting a thread reply to the channel. Return Slack's actual channel and **new message** `ts`, plus the verified workspace origin if requested. Do not use the parent thread timestamp as the receipt.
+
+If `hideLinkPreviews` is true, send with `unfurl_links: false` and `unfurl_media: false`. If the approved sender cannot set both, stop before posting and report the limitation; do not switch transports.
 
 ### Ego Lite delivery
 
 Read the `ego-browser` skill and follow its version-specific guide. Use only the explicitly opted-in Slack workspace and the supplied `browserUrl`. If Slack shows an “open this link in your browser” redirect, use that observed control without switching browsers or opening the desktop app. Before submitting, verify the logged-in workspace and the exact channel, and for re-review verify the **parent message** and the **thread reply composer**. If login, approval, access, or target verification fails, stop and hand off; do not use network requests, hidden Slack endpoints, another browser, or another account to bypass the UI. Preserve any required user confirmation before sending.
 
 Post the literal message once and verify that Slack visibly displays the new post in the intended channel or thread. Use the posted message's own **Copy link** action, not the channel URL or parent link, and return that observed `permalink` to the main session for `record_delivery`. If the link is missing or fails receipt validation, the send is uncertain for automation purposes: do not retry.
+
+When `hideLinkPreviews` is true, dismiss preview cards in the composer if present. After posting, use **Remove preview** only on cards attached to the newly posted message, never on another message or on the parent thread. Keep the link text intact. If removal is unavailable, report that the preview could not be removed and still return the observed permalink so the post is not retried.
 
 ## Local setup
 

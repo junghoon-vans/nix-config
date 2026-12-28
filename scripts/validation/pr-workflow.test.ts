@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 type ToolResult = { content: { text: string }[]; details?: {
-  ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string;
+  ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string; hideLinkPreviews: boolean;
 } };
 type HookInput = {
   toolName: string; input: { op?: string; draft?: boolean; command?: string; owner?: string; repo?: string; action?: string; body?: string }; isError: boolean;
@@ -221,6 +221,23 @@ test("detects successful standalone gh PR creation without accepting drafts or u
   omp.remote.url = prUrl.replace("/example/repo/", "/Example/Repo/");
   await notify('gh pr create --title "--draft" --body "Summary"');
   expect(omp.messages).toEqual(Array(5).fill(`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`));
+});
+
+test("preview suppression is opt-in, inherited, and can be disabled by the repository", async () => {
+  const omp = session();
+  expect((await omp.run("share")).details?.hideLinkPreviews).toBe(false);
+  const path = process.env[configKey]!;
+  await writeFile(path, JSON.stringify({ "example/*": { channel, hideLinkPreviews: true } }));
+  const opening = (await omp.run("share")).details!;
+  expect(opening.hideLinkPreviews).toBe(true);
+  await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  omp.remote.headRefOid = reviewHead;
+  expect((await omp.run("request_rereview", { headSha: reviewHead })).details?.hideLinkPreviews).toBe(true);
+  await writeFile(path, JSON.stringify({
+    "example/*": { channel, hideLinkPreviews: true },
+    "example/repo": { hideLinkPreviews: false },
+  }));
+  expect((await omp.run("request_rereview", { headSha: reviewHead })).details?.hideLinkPreviews).toBe(false);
 });
 
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {

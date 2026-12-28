@@ -18,7 +18,7 @@ const defaultTemplates = {
 
 type PullRequest = { repo: string; number: string; url: string };
 type Claim = { ticket: string; channel: string; head: string; threadTs?: string; workspace?: string; transport: "mcp" | "ego"; prepared?: true };
-type Delivery = Claim & { prUrl: string; message: string; browserUrl?: string; mcpServer?: string };
+type Delivery = Claim & { prUrl: string; message: string; browserUrl?: string; mcpServer?: string; hideLinkPreviews: boolean };
 type Receipt = { channel: string; ts: string; head: string; workspace?: string; permalink?: string };
 type Template = string | { file: string };
 type Route = {
@@ -26,6 +26,7 @@ type Route = {
   workspace?: string;
   mcpServer?: string;
   egoFallback?: boolean;
+  hideLinkPreviews?: boolean;
   mentions?: string[];
   shareMentions?: string[];
   rereviewMentions?: string[];
@@ -278,6 +279,7 @@ export default function prWorkflow(pi: ExtensionAPI): void {
           workspace: previous?.workspace ?? "",
           mcpServer: previous?.mcpServer ?? "",
           egoMode: previous?.egoFallback === true ? "on" : previous?.egoFallback === false ? "off" : "inherit",
+          previewMode: previous?.hideLinkPreviews === true ? "hide" : previous?.hideLinkPreviews === false ? "keep" : "inherit",
           share: templateField(previous?.templates?.share),
           request_rereview: templateField(previous?.templates?.request_rereview),
         };
@@ -307,14 +309,20 @@ ${org ? "" : `<label>Routing <select name="mode">
 <option value="on"${fields.egoMode === "on" ? " selected" : ""}>Allow Ego Lite in the configured workspace</option>
 </select></label>
 <p>Ego Lite needs a workspace URL and will not replace a configured but disconnected or failed Slack MCP.</p>
+<label>Link previews <select name="previewMode">
+<option value="inherit"${fields.previewMode === "inherit" ? " selected" : ""}>${org ? "Keep Slack defaults" : "Follow organization setting"}</option>
+<option value="keep"${fields.previewMode === "keep" ? " selected" : ""}>Keep Slack defaults</option>
+<option value="hide"${fields.previewMode === "hide" ? " selected" : ""}>Hide link previews</option>
+</select></label>
 </form>`);
           if (!response || response.timedOut) return;
-          const { mode, channel: rawChannel, share, request_rereview, workspace: rawWorkspace, mcpServer: rawServer, egoMode } = response.data;
+          const { mode, channel: rawChannel, share, request_rereview, workspace: rawWorkspace, mcpServer: rawServer, egoMode, previewMode } = response.data;
           if (typeof rawChannel !== "string" || (!org && mode !== "custom" && mode !== "inherit" && mode !== "block")) return;
           fields = { mode: org ? "custom" : String(mode), channel: rawChannel,
             workspace: typeof rawWorkspace === "string" ? rawWorkspace.trim() : "",
             mcpServer: typeof rawServer === "string" ? rawServer.trim() : "",
             egoMode: egoMode === "on" || egoMode === "off" ? egoMode : "inherit",
+            previewMode: previewMode === "hide" || previewMode === "keep" ? previewMode : "inherit",
             share: typeof share === "string" ? share : "", request_rereview: typeof request_rereview === "string" ? request_rereview : "" };
           const input = rawChannel.trim();
           let next: Route | null | undefined;
@@ -373,7 +381,8 @@ ${org ? "" : `<label>Routing <select name="mode">
               if (!(await ctx.ui.confirm(ownerScope ? "Enable an owner default?" : "Enable an organization default?",
                 `PRs from every repository under ${org} without an override or block can be shared to ${channel}${workspace ? ` in ${workspace}` : ""}.`))) return;
             }
-            next = { channel, workspace, mcpServer, egoFallback, templates, mentions: previous?.mentions,
+            const hideLinkPreviews = fields.previewMode === "inherit" ? undefined : fields.previewMode === "hide";
+            next = { channel, workspace, mcpServer, egoFallback, hideLinkPreviews, templates, mentions: previous?.mentions,
               shareMentions: previous?.shareMentions, rereviewMentions: previous?.rereviewMentions, jiraBaseUrl: previous?.jiraBaseUrl };
             notice = `Slack route saved for ${key} (${effectiveChannel}).`;
           }
@@ -401,7 +410,8 @@ ${org ? "" : `<label>Routing <select name="mode">
           (route.channel !== undefined && (typeof route.channel !== "string" || !channelPattern.test(route.channel))) ||
           (route.workspace !== undefined && (typeof route.workspace !== "string" || !slackWorkspace(route.workspace))) ||
           (route.mcpServer !== undefined && (typeof route.mcpServer !== "string" || !/^[\w][\w.-]*$/.test(route.mcpServer))) ||
-          (route.egoFallback !== undefined && typeof route.egoFallback !== "boolean")) return;
+          (route.egoFallback !== undefined && typeof route.egoFallback !== "boolean") ||
+          (route.hideLinkPreviews !== undefined && typeof route.hideLinkPreviews !== "boolean")) return;
       for (const mentions of [route.mentions, route.shareMentions, route.rereviewMentions]) {
         if (mentions !== undefined && (!Array.isArray(mentions) ||
             mentions.some(id => typeof id !== "string" || !/^[UW][A-Z0-9]{8,}$/.test(id)))) return;
@@ -418,6 +428,7 @@ ${org ? "" : `<label>Routing <select name="mode">
     return {
       channel, workspace: workspace && slackWorkspace(workspace), mcpServer: repo?.mcpServer ?? org?.mcpServer,
       egoFallback: repo?.egoFallback ?? org?.egoFallback,
+      hideLinkPreviews: repo?.hideLinkPreviews ?? org?.hideLinkPreviews,
       shareMentions: repo?.shareMentions ?? repo?.mentions ?? org?.shareMentions ?? org?.mentions,
       rereviewMentions: repo?.rereviewMentions ?? repo?.mentions ?? org?.rereviewMentions ?? org?.mentions,
       jiraBaseUrl: repo?.jiraBaseUrl ?? org?.jiraBaseUrl,
@@ -736,7 +747,7 @@ ${org ? "" : `<label>Routing <select name="mode">
             }
           }
           const browserUrl = transport === "ego" ? `${workspace}/archives/${channel}${threadTs ? `/p${threadTs.replace(".", "")}` : ""}` : undefined;
-          const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer };
+          const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer, hideLinkPreviews: route.hideLinkPreviews ?? false };
           return result(JSON.stringify(details), details);
           });
         }
