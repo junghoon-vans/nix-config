@@ -561,11 +561,17 @@ ${org ? "" : `<label>Routing <select name="mode">
         if (/^gh[ \t]+pr[ \t]+create(?:[ \t]|$)/.test(command)) {
           // Only accept direct calls with a canonical PR URL, not scripts or pipelines.
           // Ignore shell operators inside literal arguments, but reject expansions and dynamic commands.
-          const argumentsText = command.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\`$])*"/g, quoted =>
-            /^["'](?:-d|--draft(?:=.*)?)["']$/.test(quoted) ? quoted.slice(1, -1) : "arg");
-          if (/[;&|<>()`$'"\r\n\\]/.test(argumentsText) ||
-              /(?:^|\s)(?:-d|--draft)(?:[=\s]|$)/.test(argumentsText)) return;
+          const argumentsText = command.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\`$])*"/g, "arg");
+          if (/[;&|<>()`$'"\r\n\\]/.test(argumentsText)) return;
           pr = pullRequest(text.text.trim());
+          if (!pr || !(await routeFor(pr))) return;
+          // GitHub knows whether creation produced a draft, regardless of shell spelling.
+          const view = await pi.exec("gh", ["pr", "view", pr.url, "--json", "url,isDraft,state"], {
+            cwd: ctx.cwd, timeout: 5000,
+          });
+          if (view.code !== 0) return;
+          const remote = JSON.parse(view.stdout);
+          if (remote.url !== pr.url || remote.isDraft !== false || remote.state !== "OPEN") return;
         } else {
           const match = /^mcp-github\s+create_pull_request\s+([\w-]+)\s+([\w.-]+)\s/.exec(command);
           if (!match || /(?:^|\s)--draft(?:\s|$)/.test(command)) return;
