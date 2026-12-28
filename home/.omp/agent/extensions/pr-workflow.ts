@@ -27,6 +27,8 @@ type Route = {
   mcpServer?: string;
   egoFallback?: boolean;
   mentions?: string[];
+  shareMentions?: string[];
+  rereviewMentions?: string[];
   jiraBaseUrl?: string;
   templates?: Partial<Record<keyof typeof defaultTemplates, Template>>;
 };
@@ -371,7 +373,8 @@ ${org ? "" : `<label>Routing <select name="mode">
               if (!(await ctx.ui.confirm(ownerScope ? "Enable an owner default?" : "Enable an organization default?",
                 `PRs from every repository under ${org} without an override or block can be shared to ${channel}${workspace ? ` in ${workspace}` : ""}.`))) return;
             }
-            next = { channel, workspace, mcpServer, egoFallback, templates, mentions: previous?.mentions, jiraBaseUrl: previous?.jiraBaseUrl };
+            next = { channel, workspace, mcpServer, egoFallback, templates, mentions: previous?.mentions,
+              shareMentions: previous?.shareMentions, rereviewMentions: previous?.rereviewMentions, jiraBaseUrl: previous?.jiraBaseUrl };
             notice = `Slack route saved for ${key} (${effectiveChannel}).`;
           }
           if (await saveRoute(configFile, key, previous, next)) {
@@ -399,8 +402,10 @@ ${org ? "" : `<label>Routing <select name="mode">
           (route.workspace !== undefined && (typeof route.workspace !== "string" || !slackWorkspace(route.workspace))) ||
           (route.mcpServer !== undefined && (typeof route.mcpServer !== "string" || !/^[\w][\w.-]*$/.test(route.mcpServer))) ||
           (route.egoFallback !== undefined && typeof route.egoFallback !== "boolean")) return;
-      if (route.mentions !== undefined && (!Array.isArray(route.mentions) ||
-          route.mentions.some(id => typeof id !== "string" || !/^[UW][A-Z0-9]{8,}$/.test(id)))) return;
+      for (const mentions of [route.mentions, route.shareMentions, route.rereviewMentions]) {
+        if (mentions !== undefined && (!Array.isArray(mentions) ||
+            mentions.some(id => typeof id !== "string" || !/^[UW][A-Z0-9]{8,}$/.test(id)))) return;
+      }
       if (route.templates !== undefined &&
           (!route.templates || typeof route.templates !== "object" || Array.isArray(route.templates) ||
            Object.keys(route.templates).some(key => !Object.hasOwn(defaultTemplates, key)))) {
@@ -413,7 +418,8 @@ ${org ? "" : `<label>Routing <select name="mode">
     return {
       channel, workspace: workspace && slackWorkspace(workspace), mcpServer: repo?.mcpServer ?? org?.mcpServer,
       egoFallback: repo?.egoFallback ?? org?.egoFallback,
-      mentions: repo?.mentions ?? org?.mentions,
+      shareMentions: repo?.shareMentions ?? repo?.mentions ?? org?.shareMentions ?? org?.mentions,
+      rereviewMentions: repo?.rereviewMentions ?? repo?.mentions ?? org?.rereviewMentions ?? org?.mentions,
       jiraBaseUrl: repo?.jiraBaseUrl ?? org?.jiraBaseUrl,
       templates: { ...org?.templates, ...repo?.templates },
     };
@@ -652,7 +658,8 @@ ${org ? "" : `<label>Routing <select name="mode">
           }
           const jira = wantsJira ? resolveJiraLink(route.jiraBaseUrl, params.jiraUrl, prBody ?? "", headRefName ?? "") : "";
           if (jira === undefined) return result("Invalid Jira issue link or jiraBaseUrl. Check the HTTPS site and /browse/KEY-123 URL.");
-          const message = renderMessage(body, pr, head, route.mentions, params.description, jira);
+          const mentions = params.action === "share" ? route.shareMentions : route.rereviewMentions;
+          const message = renderMessage(body, pr, head, mentions, params.description, jira);
           if (!message) return result("Invalid Slack template: check the Markdown file under templates/, supported placeholders, and the 3,000 character limit. Do not send.");
           const ticket = `${pr.repo}/${pr.number}/${slot}/${randomUUID()}`;
           let claim: Claim = { ticket, channel, head, threadTs, workspace, transport, prepared: true };

@@ -73,7 +73,9 @@ Example `templates/pr-share.md`:
 {{jira_url}}
 ```
 
-Set `mentions` in the route JSON to Slack member IDs. The repository array replaces the owner array; `[]` disables inherited mentions. `{{description}}` requires a one- or two-line summary. `{{jira_url}}` uses an explicit issue link first, then a single PR body link from the configured Jira site (or Jira Cloud when no site is set), then a single uppercase branch key with `jiraBaseUrl`. Ambiguous or missing tickets leave that line out. An empty standalone mentions line is omitted too.
+Set `mentions` in the route JSON to a common list of Slack member IDs. Use `shareMentions` or `rereviewMentions` to replace that list for one action. Resolution checks the repository's action-specific list, then its common list, then the owner's action-specific list, then its common list. An omitted field falls back; `[]` disables mentions at that priority. Lists never combine. Both templates use `{{mentions}}`; an empty standalone mentions line is omitted.
+
+`{{description}}` requires a one- or two-line summary. `{{jira_url}}` uses an explicit issue link first, then a single PR body link from the configured Jira site (or Jira Cloud when no site is set), then a single uppercase branch key with `jiraBaseUrl`. Ambiguous or missing tickets leave that line out.
 
 There is no global default. Do not commit workplace routes, templates, or credentials. Untrusted projects and draft PRs are not posted. Configure the approved Slack sender separately; the plugin does not send messages on its own.
 
