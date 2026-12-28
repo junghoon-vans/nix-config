@@ -1,6 +1,6 @@
-import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import { link, mkdir, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -143,8 +143,12 @@ function mcpRegistryNames(text: string): string[] | undefined {
   return names;
 }
 
+function stateRoot(): string {
+  return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "omp-pr-workflow");
+}
+
 function stateDirectory(pr: PullRequest): string {
-  return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "omp-pr-workflow", pr.repo, pr.number);
+  return join(stateRoot(), pr.repo, pr.number);
 }
 
 function templateField(template: Template | undefined): string {
@@ -236,12 +240,17 @@ export default function prWorkflow(pi: ExtensionAPI): void {
     join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "omp-pr-workflow", "routes.json");
   if (!isAbsolute(configFile)) return;
 
-  pi.on("before_agent_start", (event, ctx) => {
-    if (event.reason !== "prompt" || ctx.agent.kind !== "main" || !ctx.isProjectTrusted() ||
-        ctx.sessionManager.getBranch().some(entry => entry.type === "custom_message" && entry.customType === guidanceType)) return;
+  pi.on("before_agent_start", async (event, ctx) => {
+    if (event.reason !== "prompt" || ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
+    const recovered: string[] = [];
+    await recoverRereviews(ctx, recovered);
+    const hasGuidance = ctx.sessionManager.getBranch().some(entry => entry.type === "custom_message" && entry.customType === guidanceType);
+    if (hasGuidance && !recovered.length) return;
     return { message: {
-      customType: guidanceType,
-      content: "When opening a GitHub PR, create it in a dedicated OMP tool call so opted-in Slack sharing can observe the creation receipt. Use GitHub MCP create_pull_request, OMP github pr_create, or a standalone gh pr create in Bash. Push first and start pr_monitor afterward in separate calls; do not capture gh pr create in a substitution, pipeline, or command chain.",
+      customType: hasGuidance ? messageType : guidanceType,
+      content: [...(hasGuidance ? [] : [
+        "When opening a GitHub PR, create it in a dedicated OMP tool call so opted-in Slack sharing can observe the creation receipt. Use GitHub MCP create_pull_request, OMP github pr_create, or a standalone gh pr create in Bash. Push first and start pr_monitor afterward in separate calls; do not capture gh pr create in a substitution, pipeline, or command chain.",
+      ]), ...recovered].join("\n\n"),
       display: false,
     } };
   });
@@ -449,7 +458,46 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     };
   }
 
-  const lastReply = new Map<string, string>();
+  const scheduler = randomUUID();
+  const turnClaims = new Map<string, string>();
+  type SchedulerOwner = { pid: number; token: string; session: string; turn?: string };
+  function schedulerOwner(ctx: ExtensionContext): SchedulerOwner {
+    const session = ctx.sessionManager.getSessionId();
+    return { pid: process.pid, token: scheduler, session, turn: turnClaims.get(session) };
+  }
+  type RereviewJob = { status: "pending" | "failed"; replyUrl: string; owner?: SchedulerOwner };
+
+  function schedulerAlive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ESRCH") return false;
+      throw error;
+    }
+  }
+
+  async function replaceRereviewJob(path: string, job: RereviewJob & { reason?: string }) {
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify(job), { flag: "wx", mode: 0o600 });
+      await rename(temporary, path);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
+  function rereviewInstruction(pr: PullRequest, head: string, replyUrl: string) {
+    return `Monitor reply posted: ${replyUrl}. Slack re-review is queued for ${pr.url} at ${head}. Read skill://pr-workflow and complete the delivery in the original thread before ending this turn: record its Slack receipt, or use report_rereview_failure with the observed reason. Do not wait for CI or require a new commit.`;
+  }
+
+  function scheduleRereview(pr: PullRequest, head: string, replyUrl: string) {
+    pi.sendMessage({
+      customType: messageType,
+      content: rereviewInstruction(pr, head, replyUrl),
+      display: true,
+    }, { deliverAs: "followUp", triggerTurn: true });
+  }
   let registry: { session: string; at: number; names: string[] } | undefined;
   let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
   async function withDeliveryLock<T>(dir: string, apply: () => Promise<T>): Promise<T> {
@@ -480,7 +528,6 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     const pr = pullRequest(report[2]);
     if (!pr || report[1].toLowerCase() !== `${pr.repo}#${pr.number}`) return;
 
-    lastReply.delete(pr.url);
     if (verified?.url === pr.url) verified = undefined;
     try {
       const dir = stateDirectory(pr);
@@ -498,6 +545,59 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
         message.customType !== "pr-monitor" || typeof message.content !== "string") return;
     await cleanupTerminalReport(message.content, warning => ctx.ui.notify(warning, "warning"));
   });
+
+  async function recoverRereviews(ctx: ExtensionContext, promptInstructions?: string[], release = false) {
+    if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
+    if (promptInstructions) turnClaims.set(ctx.sessionManager.getSessionId(), randomUUID());
+    const root = stateRoot();
+    try {
+      for (const entry of await readdir(root, { recursive: true })) {
+        const match = /^([\w-]+\/[\w.-]+)\/([1-9]\d*)\/([0-9a-f]{40})\.rereview\.json$/.exec(entry);
+        if (!match) continue;
+        const pr = pullRequest(`https://github.com/${match[1]}/pull/${match[2]}`);
+        if (!pr || !(await routeFor(pr))) continue;
+        const head = match[3];
+        const dir = stateDirectory(pr);
+        await withDeliveryLock(dir, async () => {
+          if (await stat(`${dir}.merged`, { throwIfNoEntry: false }) ||
+              await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return;
+          const path = join(root, entry);
+          const queued = await readJson<RereviewJob>(path).catch(error => {
+            if (!(error instanceof SyntaxError)) throw error;
+            ctx.ui.notify(`Ignoring malformed Slack re-review record for ${pr.url} at ${head}.`, "warning");
+            return undefined;
+          });
+          if (queued?.status !== "pending" || (release && queued.owner?.token !== scheduler)) return;
+          const pending = await activeClaim(dir, head, join(dir, `${head}.claim.json`));
+          if (pending.claim && (!pending.claim.prepared || pending.marker)) {
+            if (!release) ctx.ui.notify(`Slack re-review for ${pr.url} at ${head} may already have started. Reconcile it without resending.`, "warning");
+            return;
+          }
+          if (release) {
+            await replaceRereviewJob(path, { ...queued, owner: undefined });
+            return;
+          }
+          const owner = schedulerOwner(ctx);
+          const previous = queued.owner;
+          // A switch discards the previous session's queued follow-up in this extension instance.
+          if (previous && !(previous.token === scheduler &&
+                (previous.session !== owner.session || (promptInstructions && previous.turn !== owner.turn))) &&
+              schedulerAlive(previous.pid)) return;
+          await replaceRereviewJob(path, { ...queued, owner });
+          if (promptInstructions) promptInstructions.push(rereviewInstruction(pr, head, queued.replyUrl));
+          else scheduleRereview(pr, head, queued.replyUrl);
+        }).catch(() => {
+          ctx.ui.notify(`Could not inspect Slack re-review for ${pr.url} at ${head}; do not resend until reconciled.`, "warning");
+        });
+      }
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
+      ctx.ui.notify("Could not recover pending Slack re-reviews.", "warning");
+    }
+  }
+  pi.on("session_start", (_event, ctx) => recoverRereviews(ctx));
+  pi.on("session_switch", (_event, ctx) => recoverRereviews(ctx));
+  pi.on("session_shutdown", (_event, ctx) => recoverRereviews(ctx, undefined, true));
 
   pi.on("tool_result", async (event, ctx) => {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
@@ -522,6 +622,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
       return;
     }
     if (event.isError || event.input.draft === true) return;
+    let intakeReply: string | undefined;
     try {
       const text = event.content[0];
       const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command.trim() : "";
@@ -531,6 +632,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
         const receipt = /^(?:Replied on thread [\w-]+|Posted a PR comment on [^\s:]+): ((https:\/\/github\.com\/[\w-]+\/[\w.-]+\/pull\/\d+)#(?:discussion_r|issuecomment-)\d+)\s*$/.exec(text.text);
         const target = receipt && pullRequest(receipt[2]);
         if (!target) return;
+        intakeReply = receipt[1];
         const route = await routeFor(target);
         if (!route) return;
         const dir = stateDirectory(target);
@@ -539,7 +641,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
         const view = await pi.exec("gh", ["pr", "view", target.url, "--json", "url,state,isDraft,headRefOid"], {
           cwd: ctx.cwd, timeout: 5000,
         });
-        if (view.code !== 0) return;
+        if (view.code !== 0) throw new Error("Could not verify GitHub PR head.");
         const { url, state, isDraft, headRefOid: head } = JSON.parse(view.stdout);
         if (typeof url !== "string" || pullRequest(url)?.url !== target.url || state !== "OPEN" || isDraft !== false ||
             typeof head !== "string" || !headPattern.test(head) ||
@@ -549,13 +651,16 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             pending.claim.channel !== opening.channel || pending.claim.workspace !== opening.workspace ||
             pending.claim.threadTs !== opening.ts || pending.claim.head !== head)) return;
         const replyUrl = receipt[1];
-        if (lastReply.get(target.url) === replyUrl) return;
-        lastReply.set(target.url, replyUrl);
-        pi.sendMessage({
-          customType: messageType,
-          content: `Monitor reply posted: ${replyUrl}. Read skill://pr-workflow and request Slack re-review once for ${target.url} at ${head} in the original thread. Do not wait for CI or require a new commit.`,
-          display: true,
-        }, { deliverAs: "aside" });
+        const queued = await withDeliveryLock(dir, async () => {
+          if ((await stat(`${dir}.merged`, { throwIfNoEntry: false })) ||
+              await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return false;
+          await mkdir(dir, { recursive: true, mode: 0o700 });
+          const path = join(dir, `${head}.rereview.json`);
+          if (await stat(path, { throwIfNoEntry: false })) return false;
+          await replaceRereviewJob(path, { status: "pending", replyUrl, owner: schedulerOwner(ctx) });
+          return true;
+        });
+        if (queued) scheduleRereview(target, head, replyUrl);
         return;
       }
       if (event.toolName === "bash" && typeof event.input.command === "string") {
@@ -624,6 +729,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
         display: true,
       }, { deliverAs: "aside" });
     } catch {
+      if (intakeReply) ctx.ui.notify(`GitHub reply succeeded, but Slack re-review could not be queued (PR lookup or local state failed): ${intakeReply}`, "warning");
       // Invalid or unreadable local routing configuration must not fail PR creation.
     }
   });
@@ -636,7 +742,8 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     description: "Use skill://pr-workflow to share a PR or request re-review in its existing Slack thread. Claims return the configured destination and rendered message without sending; complete them with a receipt or release them only if nothing was sent.",
     approval: "write",
     parameters: z.object({
-      action: z.enum(["share", "request_rereview", "begin_delivery", "record_delivery", "release_unsent"]),
+      action: z.enum(["share", "request_rereview", "begin_delivery", "record_delivery", "release_unsent", "report_rereview_failure"]),
+      reason: z.string().optional().describe("Observed blocker for a queued Slack re-review; omit secrets"),
       prUrl: z.string().optional().describe("Canonical GitHub PR URL for share or request_rereview"),
       headSha: z.string().optional().describe("Full pushed head SHA for request_rereview"),
       description: z.string().optional().describe("One or two plain-text lines summarizing the change, required for {{description}}"),
@@ -653,6 +760,27 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
         return result("PR workflow is only available in trusted main sessions.");
       }
       try {
+        if (params.action === "report_rereview_failure") {
+          const pr = params.prUrl && pullRequest(params.prUrl);
+          const head = params.headSha;
+          const reason = params.reason?.trim();
+          if (!pr || !head || !headPattern.test(head) || !reason || reason.length > 500) {
+            return result("Provide the queued PR URL, full head SHA, and observed failure reason.");
+          }
+          const dir = stateDirectory(pr);
+          return await withDeliveryLock(dir, async () => {
+            if (await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return result("Slack delivery already recorded.");
+            const path = join(dir, `${head}.rereview.json`);
+            const queued = await readJson<RereviewJob>(path);
+            if (!queued) return result("No queued Slack re-review for this PR head.");
+            const current = schedulerOwner(ctx);
+            if (queued.owner?.token !== scheduler || queued.owner.session !== current.session || queued.owner.turn !== current.turn) {
+              return result("Only the scheduled owner can report this Slack re-review failure.");
+            }
+            await replaceRereviewJob(path, { ...queued, status: "failed", reason });
+            return result("Slack re-review failure recorded; an uncertain delivery must not be retried.");
+          });
+        }
         if (params.action === "share" || params.action === "request_rereview") {
           const pr = params.prUrl && pullRequest(params.prUrl);
           const route = pr && await routeFor(pr);
@@ -790,6 +918,14 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           if (await readJson<Receipt>(receiptPath)) return result("Delivery already recorded; do not send again.");
           if (started) {
             if (params.action === "begin_delivery") {
+              if (match[3] !== "opened") {
+                const queued = await readJson<RereviewJob>(join(dir, `${match[3]}.rereview.json`));
+                const current = schedulerOwner(ctx);
+                if (queued?.owner && (queued.owner.token !== scheduler ||
+                    queued.owner.session !== current.session || queued.owner.turn !== current.turn)) {
+                  return result("This Slack re-review is scheduled in another session; do not send.");
+                }
+              }
               try {
                 await writeFile(started, "", { flag: "wx", mode: 0o600 });
               } catch (error) {
@@ -819,6 +955,9 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             (claim.threadTs ? `?thread_ts=${claim.threadTs}&cid=${claim.channel}` : "") : undefined;
           const receipt = { channel: claim.channel, ts, head: claim.head, workspace: claim.workspace, permalink };
           await writeFile(receiptPath, JSON.stringify(receipt), { flag: "wx", mode: 0o600 });
+          await unlink(join(dir, `${match[3]}.rereview.json`)).catch(error => {
+            if (error.code !== "ENOENT") ctx.ui.notify("Slack receipt saved, but the pending re-review marker could not be removed.", "warning");
+          });
           return result("Slack delivery recorded.");
           });
         } finally {

@@ -52,19 +52,24 @@ type SetupUI = {
 function session() {
   const remote = { url: prUrl, state: "OPEN", isDraft: false, headRefOid: openHead, body: "", headRefName: "" };
   const messages: string[] = [];
+  const warnings: string[] = [];
+  let recovery: ((event: unknown, ctx: typeof main & { ui: { notify(message: string): void } }) => Promise<void>) | undefined;
+  let shutdown: typeof recovery;
   const mcpTools: { name?: string; mcpServerName: string; mcpToolName: string }[] = [];
   const schema = { optional: () => ({ describe: () => ({}) }) };
   let execute: ((id: string, params: Record<string, string>, signal: undefined, update: undefined, ctx: typeof main) => Promise<ToolResult>) | undefined;
   let hook: ((event: HookInput, ctx: typeof main) => Promise<void>) | undefined;
   let onMessage: ((event: { message: { role: string; customType: string; content: string } }, ctx: typeof main) => Promise<void>) | undefined;
   let beforePrompt: ((event: { reason: string }, ctx: typeof main) =>
-    { message: { customType: string; content: string; display: boolean } } | undefined) | undefined;
+    Promise<{ message: { customType: string; content: string; display: boolean } } | undefined>) | undefined;
   let setup: ((args: string, ctx: typeof main & { ui: SetupUI }) => Promise<void>) | undefined;
   prWorkflow({
     zod: { object: () => ({}), enum: () => schema, string: () => schema },
     registerTool: (tool: { execute: typeof execute }) => { execute = tool.execute; },
     registerCommand: (_name: string, command: { handler: typeof setup }) => { setup = command.handler; },
-    on(name: string, handler: typeof hook | typeof onMessage | typeof beforePrompt) {
+    on(name: string, handler: typeof hook | typeof onMessage | typeof recovery | typeof beforePrompt) {
+      if (name === "session_start") recovery = handler as typeof recovery;
+      if (name === "session_shutdown") shutdown = handler as typeof shutdown;
       if (name === "tool_result") hook = handler as typeof hook;
       if (name === "message_end") onMessage = handler as typeof onMessage;
       if (name === "before_agent_start") beforePrompt = handler as typeof beforePrompt;
@@ -79,8 +84,15 @@ function session() {
   } as unknown as Parameters<typeof prWorkflow>[0]);
   return {
     remote, messages, mcpTools,
-    prompt(reason = "prompt", ctx = main) {
-      return beforePrompt?.({ reason }, ctx)?.message;
+    warnings,
+    async shutdown() {
+      await shutdown?.({}, { ...main, ui: { notify(message) { warnings.push(message); } } });
+    },
+    async restart(ctx = main) {
+      await recovery?.({}, { ...ctx, ui: { notify(message) { warnings.push(message); } } });
+    },
+    async prompt(reason = "prompt", ctx = main) {
+      return (await beforePrompt?.({ reason }, ctx))?.message;
     },
     async report(content: string, customType = "pr-monitor", ctx = main) {
       if (!onMessage) throw new Error("Missing message listener");
@@ -301,18 +313,18 @@ test("detects a standalone gh create with a literal PR body on stdin, but not a 
   expect(omp.messages).toEqual([`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`]);
 });
 
-test("gives PR creation guidance once per trusted main conversation branch before tools run", () => {
+test("gives PR creation guidance once per trusted main conversation branch before tools run", async () => {
   const omp = session();
-  const message = omp.prompt();
+  const message = await omp.prompt();
   expect(message?.content).toContain("standalone gh pr create");
   expect(message?.content).toContain("start pr_monitor afterward");
   expect(message?.display).toBe(false);
-  expect(omp.prompt("prompt", { ...main, sessionManager: {
+  expect(await omp.prompt("prompt", { ...main, sessionManager: {
     ...main.sessionManager,
     getBranch: () => [{ type: "custom_message", customType: message!.customType }],
   } })).toBeUndefined();
-  expect(omp.prompt("prompt", { ...main, agent: { kind: "worker" } })).toBeUndefined();
-  expect(omp.prompt("prompt", { ...main, isProjectTrusted: () => false })).toBeUndefined();
+  expect(await omp.prompt("prompt", { ...main, agent: { kind: "worker" } })).toBeUndefined();
+  expect(await omp.prompt("prompt", { ...main, isProjectTrusted: () => false })).toBeUndefined();
 });
 
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
@@ -380,10 +392,33 @@ test("successful monitor replies request Slack re-review even at the original he
   await Promise.all([omp.event(reply), omp.event(reply)]);
   expect(omp.messages).toHaveLength(1);
   expect(omp.messages[0]).toContain(`${prUrl}#discussion_r123`);
-  expect(omp.messages[0]).toContain(`at ${openHead} in the original thread`);
+  expect(omp.messages[0]).toContain(`Slack re-review is queued for ${prUrl} at ${openHead}`);
   await omp.event({ ...reply, input: { action: "reply", body: "Not addressed" },
     content: [{ type: "text", text: `Replied on thread PRRT_2: ${prUrl}#discussion_r456` }] });
-  expect(omp.messages[1]).toContain("Do not wait for CI or require a new commit");
+  expect(omp.messages).toHaveLength(1);
+  expect(omp.messages[0]).toContain("Do not wait for CI or require a new commit");
+  const restarted = session();
+  await restarted.restart();
+  expect(restarted.messages).toHaveLength(0);
+  const marker = join(scratch, "omp-pr-workflow", "example", "repo", "7", `${openHead}.rereview.json`);
+  const queued = JSON.parse(await readFile(marker, "utf8"));
+  expect(queued.status).toBe("pending");
+  // The scheduled follow-up was never consumed. A normal prompt must carry the job itself.
+  expect((await omp.prompt())?.content).toContain(`Slack re-review is queued for ${prUrl} at ${openHead}`);
+  expect(JSON.parse(await readFile(marker, "utf8")).owner.turn).toBeTruthy();
+  const failure = { headSha: openHead, reason: "Thread composer unavailable" };
+  expect((await restarted.raw("report_rereview_failure", failure)).content[0].text).toContain("Only the scheduled owner");
+  const child = Bun.spawn([process.execPath, "-e", ""], { stdout: "ignore" });
+  await child.exited;
+  await writeFile(marker, JSON.stringify({ ...queued, owner: { ...queued.owner, pid: child.pid } }));
+  const competitor = session();
+  await Promise.all([restarted.restart(), competitor.restart()]);
+  expect(restarted.messages.length + competitor.messages.length).toBe(1);
+  const recoveredOwner = restarted.messages.length ? restarted : competitor;
+  await recoveredOwner.raw("report_rereview_failure", failure);
+  expect(JSON.parse(await readFile(marker, "utf8"))).toMatchObject({
+    status: "failed", reason: "Thread composer unavailable",
+  });
   const claim = await omp.run("request_rereview", { headSha: openHead });
   expect(claim.details?.threadTs).toBe(ts);
   const next = session();
@@ -392,16 +427,53 @@ test("successful monitor replies request Slack re-review even at the original he
     content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-123` }],
   };
   await next.event(shell);
-  expect(next.messages).toHaveLength(1);
+  expect(next.messages).toHaveLength(0);
   const recovered = await next.raw("request_rereview", { headSha: openHead });
   expect(recovered.details?.ticket).toBe(claim.details?.ticket);
-  await next.raw("begin_delivery", { ticket: recovered.details!.ticket });
+  await recoveredOwner.raw("begin_delivery", { ticket: recovered.details!.ticket });
   await next.event({ ...shell, content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-124` }] });
-  expect(next.messages).toHaveLength(1);
+  expect(next.messages).toHaveLength(0);
   next.remote.headRefOid = "c".repeat(40);
   await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" },
     content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-125` }] });
+  expect(next.messages).toHaveLength(1);
+  const switched = { ...main, sessionManager: { ...main.sessionManager, getSessionId: () => "switched" } };
+  await next.restart(switched);
   expect(next.messages).toHaveLength(2);
+  const started = await next.raw("request_rereview", { headSha: next.remote.headRefOid }, switched);
+  const start = { ticket: started.details!.ticket };
+  expect((await next.raw("begin_delivery", start)).content[0].text).toContain("another session");
+  expect((await next.raw("begin_delivery", start, switched)).content[0].text).toContain("send once now");
+  const afterStart = session();
+  await afterStart.restart();
+  expect(afterStart.messages).toEqual([]);
+  expect(afterStart.warnings[0]).toContain("may already have started");
+  await next.run("record_delivery", { ticket: recovered.details!.ticket, channel, ts: "1735000000.100002" });
+  await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("reload hands off an unstarted job even beside a malformed marker", async () => {
+  const outgoing = session();
+  const opening = (await outgoing.run("share")).details!;
+  await outgoing.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  await outgoing.event({
+    toolName: "pr_monitor", input: { action: "reply" },
+    content: [{ type: "text", text: `Replied on thread PRRT_1: ${prUrl}#discussion_r123` }],
+  });
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+  await writeFile(join(dir, `${"0".repeat(40)}.rereview.json`), "{");
+  const damagedHead = "1".repeat(40);
+  await writeFile(join(dir, `${damagedHead}.rereview.json`), JSON.stringify({ status: "pending", replyUrl: `${prUrl}#discussion_r123` }));
+  await writeFile(join(dir, `${damagedHead}.claim.json`), "{");
+  await outgoing.shutdown();
+  const replacement = session();
+  await replacement.restart();
+  expect(replacement.warnings).toContain(`Ignoring malformed Slack re-review record for ${prUrl} at ${"0".repeat(40)}.`);
+  expect(replacement.warnings).toContain(`Could not inspect Slack re-review for ${prUrl} at ${damagedHead}; do not resend until reconciled.`);
+  expect(replacement.messages).toHaveLength(1);
+  const claim = await replacement.raw("request_rereview", { headSha: openHead });
+  expect(claim.details?.threadTs).toBe(ts);
+  expect((await replacement.raw("begin_delivery", { ticket: claim.details!.ticket })).content[0].text).toContain("send once now");
 });
 
 test("dispatches only for configured repositories and successful native creation in a trusted main session", async () => {
