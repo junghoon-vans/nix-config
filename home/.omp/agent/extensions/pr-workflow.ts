@@ -292,7 +292,7 @@ export default function prWorkflow(pi: ExtensionAPI): void {
 <p>Saving does not send a message. Blank templates inherit from the organization when available, then use the built-in defaults.</p>
 ${error ? `<p><strong>${escapeHtml(error)}</strong></p>` : ""}
 ${org ? "" : `<label>Routing <select name="mode">
-<option value="custom"${fields.mode === "custom" ? " selected" : ""}>Override channel or templates for this repository</option>
+<option value="custom"${fields.mode === "custom" ? " selected" : ""}>Override repository settings</option>
 <option value="inherit"${fields.mode === "inherit" ? " selected" : ""}>Use organization default, if configured</option>
 <option value="block"${fields.mode === "block" ? " selected" : ""}>Never share this repository</option>
 </select></label>`}
@@ -310,8 +310,8 @@ ${org ? "" : `<label>Routing <select name="mode">
 </select></label>
 <p>Ego Lite needs a workspace URL and will not replace a configured but disconnected or failed Slack MCP.</p>
 <label>Link previews <select name="previewMode">
-<option value="inherit"${fields.previewMode === "inherit" ? " selected" : ""}>${org ? "Keep Slack defaults" : "Follow organization setting"}</option>
-<option value="keep"${fields.previewMode === "keep" ? " selected" : ""}>Keep Slack defaults</option>
+${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " selected" : ""}>Follow organization setting</option>`}
+<option value="keep"${fields.previewMode === "keep" || (org && fields.previewMode === "inherit") ? " selected" : ""}>Keep Slack defaults</option>
 <option value="hide"${fields.previewMode === "hide" ? " selected" : ""}>Hide link previews</option>
 </select></label>
 </form>`);
@@ -327,9 +327,11 @@ ${org ? "" : `<label>Routing <select name="mode">
           const input = rawChannel.trim();
           let next: Route | null | undefined;
           let notice: string;
+          const hideLinkPreviews = fields.previewMode === "inherit" ? undefined : fields.previewMode === "hide";
           if (!org && mode === "inherit") {
-            if (inherited && previous !== undefined && !(await ctx.ui.confirm("Use the organization default?", `Replace the repository setting for ${key} with the organization route (${inherited.channel}).`))) return;
-            notice = `Slack routing for ${key} now follows its organization default, if configured.`;
+            if (inherited && previous !== undefined && !(await ctx.ui.confirm("Use the organization default?", `Replace the repository setting for ${key} with the organization route (${inherited.channel}) and keep only the selected link preview preference.`))) return;
+            if (hideLinkPreviews !== undefined) next = { hideLinkPreviews };
+            notice = `Slack routing for ${key} now follows its organization default, if configured, with the selected link preview preference.`;
           } else if ((!org && mode === "block") || (org && !input)) {
             if (org && !previous) return;
             const description = org
@@ -381,7 +383,6 @@ ${org ? "" : `<label>Routing <select name="mode">
               if (!(await ctx.ui.confirm(ownerScope ? "Enable an owner default?" : "Enable an organization default?",
                 `PRs from every repository under ${org} without an override or block can be shared to ${channel}${workspace ? ` in ${workspace}` : ""}.`))) return;
             }
-            const hideLinkPreviews = fields.previewMode === "inherit" ? undefined : fields.previewMode === "hide";
             next = { channel, workspace, mcpServer, egoFallback, hideLinkPreviews, templates, mentions: previous?.mentions,
               shareMentions: previous?.shareMentions, rereviewMentions: previous?.rereviewMentions, jiraBaseUrl: previous?.jiraBaseUrl };
             notice = `Slack route saved for ${key} (${effectiveChannel}).`;

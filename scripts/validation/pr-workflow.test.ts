@@ -240,6 +240,30 @@ test("preview suppression is opt-in, inherited, and can be disabled by the repos
   expect((await omp.run("request_rereview", { headSha: reviewHead })).details?.hideLinkPreviews).toBe(false);
 });
 
+test("saving only the preview preference retains inherited routing", async () => {
+  const path = process.env[configKey]!;
+  const owner = { channel };
+  await writeFile(path, JSON.stringify({ "example/*": owner }));
+  const omp = session();
+  await omp.setup({
+    async formDialog() { return { data: { mode: "inherit", channel: "", previewMode: "hide" } }; },
+    async confirm() { throw new Error("No previous override to replace"); },
+    notify() {},
+  }, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+    "example/*": owner, "example/repo": { hideLinkPreviews: true },
+  });
+  expect((await omp.run("share")).details).toMatchObject({ channel, hideLinkPreviews: true });
+  await omp.setup({
+    async formDialog(html) {
+      expect(html.match(/>Keep Slack defaults<\/option>/g)).toHaveLength(1);
+      return undefined;
+    },
+    async confirm() { return false; },
+    notify() {},
+  }, "org example");
+});
+
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
   const omp = session();
   const toolName = "mcp__github_create_pull_request";
