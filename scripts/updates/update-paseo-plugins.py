@@ -10,9 +10,10 @@ import argparse
 import importlib.util
 import json
 import re
-import subprocess
 from pathlib import Path
 from urllib.parse import quote
+
+from github_plugin_source import HASH, SHA, github, prefetch, source_file
 
 TABLE_SPEC = importlib.util.spec_from_file_location(
     "version_table", Path(__file__).with_name("version_table.py")
@@ -20,14 +21,7 @@ TABLE_SPEC = importlib.util.spec_from_file_location(
 VERSION_TABLE = importlib.util.module_from_spec(TABLE_SPEC)
 TABLE_SPEC.loader.exec_module(VERSION_TABLE)
 
-SHA = r"[0-9a-f]{40}"
-HASH = r"sha256-[A-Za-z0-9+/]{43}="
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?")
-
-
-def github(path):
-    result = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True)
-    return json.loads(result.stdout)
 
 
 def version(value):
@@ -80,24 +74,6 @@ def candidate(repository, current, api):
         if status != "ahead":
             raise ValueError(f"{repository}: candidate history is {status}")
     return revision, policy
-
-
-def prefetch(url):
-    result = subprocess.run(
-        ["nix", "store", "prefetch-file", "--unpack", "--json", url],
-        check=True, capture_output=True, text=True,
-    )
-    data = json.loads(result.stdout)
-    if not re.fullmatch(HASH, data["hash"]):
-        raise ValueError("Nix returned an invalid SHA-256 hash")
-    return data["hash"], Path(data["storePath"])
-
-
-def source_file(source, relative):
-    path = (source / relative).resolve()
-    if not path.is_relative_to(source.resolve()) or not path.is_file():
-        raise ValueError(f"missing or escaping plugin source file: {relative}")
-    return path
 
 
 def declarations(text):

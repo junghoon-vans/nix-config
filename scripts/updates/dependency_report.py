@@ -22,7 +22,7 @@ SPEC.loader.exec_module(fixed_release)
 PATHS = (
     "flake.nix", "flake.lock", "release-pins.json", "modules/languages/gno.nix",
     "home/.omp/agent/mcp.json", "apm.yml", "apm.lock.yaml", "modules/paseo-plugins.json",
-    "modules/hermes-pnpm-hashes.json",
+    "modules/hermes-pnpm-hashes.json", "modules/tern-plugins.json",
 )
 
 

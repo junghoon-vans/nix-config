@@ -2,8 +2,14 @@
 
 set -euo pipefail
 
+auto_merge=true
+if [[ "${1:-}" == --no-auto-merge ]]; then
+  auto_merge=false
+  shift
+fi
+
 if (( $# < 3 )); then
-  printf 'Usage: %s BRANCH BODY PATH...\n' "$0" >&2
+  printf 'Usage: %s [--no-auto-merge] BRANCH BODY PATH...\n' "$0" >&2
   exit 2
 fi
 
@@ -56,7 +62,9 @@ else
   gh pr edit "$branch" --title "$title" --body "$body"
 fi
 
-python3 -B "$(dirname "${BASH_SOURCE[0]}")/enable-update-automerge.py" \
-  --number "$(gh pr view "$branch" --json number --jq '.number')" \
-  --branch "$branch" \
-  --head "$(git rev-parse HEAD)"
+if [[ "$auto_merge" == true ]]; then
+  python3 -B "$(dirname "${BASH_SOURCE[0]}")/enable-update-automerge.py" \
+    --number "$(gh pr view "$branch" --json number --jq '.number')" \
+    --branch "$branch" \
+    --head "$(git rev-parse HEAD)"
+fi
