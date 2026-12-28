@@ -90,6 +90,11 @@ in
       wiki
     ];
     home-manager.users.${user}.home.file = {
+      ".config/pr-monitor/config.json".text = builtins.toJSON {
+        pollIntervalSeconds = 30;
+        debounceMinutes = 0.1;
+        maxCiWaitMinutes = 0.1;
+      };
       ".omp/agent/extensions/agent-wiki.ts".source = ../home/.omp/agent/extensions/agent-wiki.ts;
       ".omp/agent/skills/ego-browser".source = egoSkill;
       ".omp/agent/skills/unslop-ui".source = unslopUiSkill;
