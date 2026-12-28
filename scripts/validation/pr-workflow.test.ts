@@ -674,6 +674,36 @@ test("a personal owner route infers the workspace from the pasted channel link a
   expect(routes["example-person/*"]).toEqual({ channel, workspace, egoFallback: true, templates: {} });
 });
 
+test("selects mentions per action, with repo defaults ahead of owner overrides and explicit empty lists", async () => {
+  const human = "U0123456789";
+  const bot = "U9876543210";
+  const ownerReviewer = "W0123456789";
+  const templates = { share: "{{mentions}}\nShare", request_rereview: "{{mentions}}\nRe-review" };
+  const config = process.env[configKey]!;
+  const org = { channel, mentions: [ownerReviewer], rereviewMentions: [ownerReviewer, bot], templates };
+  await writeFile(config, JSON.stringify({
+    "example/*": org,
+    "example/repo": { mentions: [human], shareMentions: [] },
+  }));
+  const omp = session();
+  const opening = (await omp.run("share")).details!;
+  expect(opening.message).toBe("Share");
+  await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  omp.remote.headRefOid = reviewHead;
+  const rereview = { headSha: reviewHead };
+  expect((await omp.run("request_rereview", rereview)).details?.message).toBe(`<@${human}>\nRe-review`);
+
+  await writeFile(config, JSON.stringify({ "example/*": org, "example/repo": {
+    mentions: [human], rereviewMentions: [human, bot],
+  } }));
+  expect((await omp.run("request_rereview", rereview)).details?.message).toBe(`<@${human}> <@${bot}>\nRe-review`);
+
+  await writeFile(config, JSON.stringify({ "example/*": org }));
+  expect((await omp.run("request_rereview", rereview)).details?.message).toBe(`<@${ownerReviewer}> <@${bot}>\nRe-review`);
+  await writeFile(config, JSON.stringify({ "example/*": { ...org, rereviewMentions: ["@Usagi"] } }));
+  expect((await omp.run("request_rereview", rereview)).content[0].text).toContain("No Slack route");
+});
+
 test("renders configured Slack members and summary with a designated Jira link before PR or branch candidates", async () => {
   const omp = session();
   const site = "https://team.atlassian.net";
