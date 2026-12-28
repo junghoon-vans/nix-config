@@ -1,9 +1,9 @@
 ---
-name: omp-paseo-model-tuning
-description: Research and calibrate OMP model roles, reasoning effort, and matching Paseo profiles in this nix-config repository. Use for every model or effort recommendation, including conversational cost concerns such as ASTRA high 너무 비싼가, not just configuration edits. Also trigger when comparing new models or benchmarks, investigating LUNA max versus high or token efficiency, reassessing agent routing, checking post-update availability, or synchronizing OMP/Paseo names and defaults; Korean triggers include 모델 조사, 모델 보정, 추론 강도, 모델 역할 설정, and Paseo 프로필 동기화. Do not use for unrelated model integrations or general Paseo troubleshooting.
+name: omp-model-tuning
+description: Research and calibrate OMP model roles and reasoning effort in this nix-config repository. Use for every OMP model or effort recommendation, including conversational cost concerns such as ASTRA high 너무 비싼가, not just configuration edits. Also trigger when comparing new models or benchmarks, investigating LUNA max versus high or token efficiency, reassessing agent routing, or checking post-update availability; Korean triggers include 모델 조사, 모델 보정, 추론 강도, and 모델 역할 설정. Do not use for unrelated model integrations.
 ---
 
-# OMP / Paseo model calibration
+# OMP model calibration
 
 Produce an evidence-backed decision, not an automatic upgrade. A newer model, lower token price, or lower reasoning setting does not establish a lower cost per successful task. Preserve demonstrated behavior until the evidence supports changing it.
 
@@ -17,7 +17,7 @@ Distinguish three requests:
 
 Follow repository instructions. Do not run activation, setup-apm, service reload/restart, or credential changes without explicit approval. Do not expose credentials, copy local overrides into git, or send private code to a different provider to bypass availability. Commit/push/PR only when requested.
 
-This is a repository-local authored skill under `.agents/skills/`, discovered in this checkout by OMP. It is not APM-generated content; do not register it as a remote dependency or claim it is installed globally. Paseo sessions using OMP in this checkout can discover it; other providers are outside this skill's deployment contract.
+This is a repository-local authored skill under `.agents/skills/`, discovered in this checkout by OMP. It is not APM-generated content; do not register it as a remote dependency or claim it is installed globally.
 
 ## 1. Establish the actual baseline
 
@@ -28,19 +28,16 @@ Read only the relevant sections of:
 | `release-pins.json`, `modules/omp.nix` | OMP release, arm64 artifact URL and integrity hash |
 | `home/.omp/agent/config.yml` | Roles, agent overrides, isolation and LSP |
 | `home/.omp/agent/agents/frontend.md` | Frontend model, effort and UI verification instructions |
-| `home/.paseo/config.json` | Profiles and provider default/additionalModels |
 | `modules/home-manager.nix` | Ownership and deployment of configuration payloads |
 | `home/.zshrc` | Loading of machine-local overlays |
 
 Inspect the installed binary version and resolved executable path. Separate repository pins, installed binary, catalog contents, effective configuration, and successful inference; none proves the next. Inspect only model-related local overlay keys when necessary, without dumping secrets. Account for `PI_CONFIG_FILES`, profile selection and CLI overrides.
 
-When a baseline value is not supplied or observed, mark it unknown. Do not infer an OMP role's current effort from its Paseo counterpart; existing drift is precisely what synchronization must detect.
+When a baseline value is not supplied or observed, mark it unknown.
 
 Separate the deployed/accepted baseline from an assistant's unmerged proposal. An unsupported earlier recommendation does not become the control merely because it was committed to a PR. When correcting it, identify the original setting and the proposed delta explicitly.
 
-Keep model identity, effort and display labels separate. `additionalModels` is for model IDs, labels and default selection, not profile reasoning; put Paseo effort in `thinkingOptionId`. Keep concrete OMP selectors in roles and agent overrides as aliases, rather than duplicating selectors during synchronization.
-
-Read current OMP model/agent discovery documentation and CLI help before assuming options, precedence or alias behavior. Read current Paseo profile/provider docs for changes to that schema. Use the available documentation tools and relevant skills. Avoid relying on this document for version-specific API syntax.
+Read current OMP model/agent discovery documentation and CLI help before assuming options, precedence or alias behavior. Use the available documentation tools and relevant skills. Avoid relying on this document for version-specific API syntax.
 
 If availability may depend on an old client, check the current stable release before declaring a model unavailable. For this Nix-owned OMP, update only its release pin and actual arm64 artifact hash when authorized; do not self-update the Nix store binary. Keep `flake.lock` and unrelated pins unchanged unless explicitly requested. Build and inspect the new binary by its explicit path before considering activation.
 
@@ -111,7 +108,7 @@ Choose tasks representative of the changed role: scoped implementation with beha
 
 Capture requested and observed concrete model/effort, success/quality, total tokens with cache/reasoning accounting, elapsed time, tool calls and repair attempts. Treat unsupported usage fields as unknown, never zero. Attribute price-derived estimates separately from provider-reported costs. Prefer cost/time per accepted outcome to raw token minimization. Store reusable aggregate decisions only if requested; keep private prompts, logs and machine-local state out of git.
 
-## 5. Recommend coherent OMP and Paseo settings
+## 5. Recommend coherent OMP settings
 
 Preserve user preferences unless they explicitly change them. The baseline policy for this repository is:
 
@@ -125,15 +122,13 @@ These are routing preferences, not permanent endorsements of a specific generati
 
 Put concrete selectors and supported effort in `modelRoles`; quote aliases in `task.agentModelOverrides`. Cover default, plan, review, security, task, smol, tiny and slow when proposing a complete routing table. Map task/scout/sonic/reviewer/security-reviewer to their corresponding roles. Preserve `task.isolation`, `task.enableLsp`, unrelated configuration, and frontend frontmatter. Check implicit fallback behavior if a role is omitted.
 
-For Paseo, synchronize both `daemon.agentProfiles` and `agents.providers.omp.additionalModels` default. Keep `provider: omp` and existing modes unless a mode change was requested. Reuse profile IDs for the same purpose where practical; explicitly report repurposed IDs. Use labels such as `Worker · <exact model generation> · max`, matching actual model and thinking fields. Keep a small Daily/Worker/Review/Deep/UI set unless another profile is useful to the user. Additional models merge/label discovery; they do not grant access. Avoid replacing the whole `models` list. A profile's name does not enforce read-only review, and changed saved profiles do not alter running agents.
-
 Exclude Aside and other model consumers unless explicitly requested.
 
 ## 6. Apply and verify only the requested scope
 
 For requested edits, inspect current schema/callsites, make the smallest coherent change and validate using the actual updated OMP binary. Verify config loading, aliases and concrete role selection without confusing discovery with inference. Use a bounded inference smoke only when authorized; observe the concrete model instead of trusting its self-identification. Check effective overlays and profile/CLI precedence.
 
-For Nix changes, follow repository formatting, diff review and both-host evaluation/build requirements. Report inspection, evaluation, build, inference smoke and activation separately. A successful build is not activation, and source config is not necessarily what a running Paseo daemon has loaded.
+For Nix changes, follow repository formatting, diff review and both-host evaluation/build requirements. Report inspection, evaluation, build, inference smoke and activation separately. A successful build is not activation.
 
 Do not change release pins merely to submit a recommendation. When preparing a requested PR, include evidence-driven changes, verification actually run, remaining uncertainty and any approval needed for activation.
 
@@ -144,7 +139,6 @@ Answer in the user's language; prefer tables. Include:
 1. **Decision:** retain/migrate/unvalidated candidate, with dated scope and uncertainty; distinguish the accepted baseline from previous proposals.
 2. **Evidence:** incumbent versus candidate, exact effort and workload, tokens/cost/time, linked sources, contrary findings and caveats.
 3. **OMP:** role, accepted selection, proposed selection, reasoning, and a per-row basis: measured comparison, vendor guidance, continuity/user requirement, or unvalidated. Missing evidence blocks changing that row by default.
-4. **Paseo:** profile label, model, thinking, ID preservation/replacement and provider default.
-5. **Execution state:** what was inspected/refreshed/edited/built/called/activated, and what remains unverified.
+4. **Execution state:** what was inspected/refreshed/edited/built/called/activated, and what remains unverified.
 
 For a narrow research question, show only affected rows rather than inventing a complete migration. Explicitly correct earlier recommendations when new evidence undermines them. Do not label a configuration optimal without defining the objective and providing matching evidence.
