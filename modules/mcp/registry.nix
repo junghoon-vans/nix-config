@@ -1,5 +1,12 @@
+{ pkgs }:
+
 let
   ompTransport = builtins.fromJSON (builtins.readFile ../../home/.omp/agent/mcp.json);
+  githubReviewTools = [
+    "pull_request_read"
+    "pull_request_review_write"
+    "add_comment_to_pending_review"
+  ];
   capabilities = {
     atlassian = "Jira and Confluence";
     github = "repository, issue, PR and CI workflows";
@@ -65,6 +72,26 @@ rec {
         prompts = false;
       };
     };
+    github_sha1_bot = {
+      command = "${pkgs.github-mcp-server}/bin/github-mcp-server";
+      args = [
+        "stdio"
+        "--app-id"
+        "\${GITHUB_APP_ID}"
+        "--app-installation-id"
+        "\${GITHUB_APP_INSTALLATION_ID}"
+        "--app-private-key-path"
+        "\${GITHUB_APP_PRIVATE_KEY_PATH}"
+        "--tools"
+        (builtins.concatStringsSep "," githubReviewTools)
+      ];
+      trust = "untrusted";
+      tools = {
+        include = githubReviewTools;
+        resources = false;
+        prompts = false;
+      };
+    };
     atlassian = {
       url = ompTransport.mcpServers.atlassian.url;
       auth = "oauth";
@@ -86,8 +113,10 @@ rec {
   managedHermesServers = builtins.attrNames hermes;
 
   awareness = ''
-    Native Hermes Notion tools read documents and allow page/row/schema writes; native
-    GitHub tools inspect PRs and CI, while Atlassian remains read/search-only.
+    Native Hermes Notion tools read documents and allow page/row/schema writes. The
+    hosted GitHub server is read-only for PRs and CI. Use github_sha1_bot for
+    approval-gated App-authenticated reviews; do not fall back to a personal
+    identity for bot reviews. Atlassian remains read/search-only.
     Client allowlists filter tools, not OAuth/token permissions or arguments accepted by an
     allowed tool. Before changing data-source options, fetch the current schema, preserve
     existing options, and require the user's explicit confirmation before destructive

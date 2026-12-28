@@ -983,6 +983,11 @@ atexit.register(_record_runtime)
                 "actions_get",
                 "get_job_logs",
             ),
+            "github_sha1_bot": (
+                "pull_request_read",
+                "pull_request_review_write",
+                "add_comment_to_pending_review",
+            ),
             "context7": ("resolve-library-id", "query-docs"),
             "atlassian": (
                 "atlassianUserInfo",
@@ -1015,6 +1020,11 @@ atexit.register(_record_runtime)
                 "mcp__github__actions_list",
                 "mcp__github__actions_get",
                 "mcp__github__get_job_logs",
+            },
+            "github_sha1_bot": {
+                "mcp__github_sha1_bot__pull_request_read",
+                "mcp__github_sha1_bot__pull_request_review_write",
+                "mcp__github_sha1_bot__add_comment_to_pending_review",
             },
             "context7": {
                 "mcp__context7__resolve_library_id",
@@ -1061,6 +1071,14 @@ atexit.register(_record_runtime)
                 "create_issue",
                 "search_commits",
             ),
+            "github_sha1_bot": (
+                "pull_request_read",
+                "pull_request_review_write",
+                "add_comment_to_pending_review",
+                "merge_pull_request",
+                "create_pull_request",
+                "push_files",
+            ),
             "context7": ("resolve-library-id", "query-docs"),
             "atlassian": (
                 "atlassianUserInfo",
@@ -1081,6 +1099,7 @@ atexit.register(_record_runtime)
                 "notion-create-comment",
             },
             "github": {"create_issue"},
+            "github_sha1_bot": {"merge_pull_request", "create_pull_request", "push_files"},
             "atlassian": {"executeWrite", "executeDestructive"},
         }
         excluded_registered_tools = {
@@ -1091,6 +1110,11 @@ atexit.register(_record_runtime)
                 "mcp__notion__notion_create_comment",
             },
             "github": {"mcp__github__create_issue"},
+            "github_sha1_bot": {
+                "mcp__github_sha1_bot__merge_pull_request",
+                "mcp__github_sha1_bot__create_pull_request",
+                "mcp__github_sha1_bot__push_files",
+            },
             "atlassian": {
                 "mcp__atlassian__executeWrite",
                 "mcp__atlassian__executeDestructive",
@@ -1103,6 +1127,11 @@ atexit.register(_record_runtime)
             "notion-update-page",
             "notion-update-data-source",
             "create_issue",
+            "pull_request_review_write",
+            "add_comment_to_pending_review",
+            "merge_pull_request",
+            "create_pull_request",
+            "push_files",
             "executeWrite",
             "executeDestructive",
         }
@@ -1139,6 +1168,27 @@ atexit.register(_record_runtime)
             self.assertEqual(
                 _interpolate_env_vars(authorization), "Bearer synthetic-mcp-token"
             )
+
+        github_bot = servers["github_sha1_bot"]
+        self.assertEqual(github_bot["trust"], "untrusted")
+        credentials = {
+            "GITHUB_APP_ID": "123",
+            "GITHUB_APP_INSTALLATION_ID": "456",
+            "GITHUB_APP_PRIVATE_KEY_PATH": "/private/fixture.pem",
+        }
+        with patch("agent.secret_scope.get_secret", side_effect=credentials.get):
+            args = iter(_interpolate_env_vars(github_bot["args"]))
+            self.assertEqual(next(args), "stdio")
+            options = dict(zip(args, args, strict=True))
+        self.assertEqual(
+            options,
+            {
+                "--app-id": "123",
+                "--app-installation-id": "456",
+                "--app-private-key-path": "/private/fixture.pem",
+                "--tools": ",".join(expected_native_tools["github_sha1_bot"]),
+            },
+        )
 
         fake_servers = {}
         for name, tool_names in discovered_tools.items():

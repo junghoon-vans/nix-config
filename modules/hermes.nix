@@ -9,7 +9,7 @@
 let
   cfg = config.workstation.hermes;
   egoPackage = config.workstation.ego.package;
-  mcpRegistry = import ./mcp/registry.nix;
+  mcpRegistry = import ./mcp/registry.nix { inherit pkgs; };
   browserPolicy = ''
     For browser work, including logged-in reads and UI verification, load the
     official ego-browser skill and run `ego-browser skill` through Hermes's
@@ -221,6 +221,7 @@ let
         "notion"
         "github"
         "github_app"
+        "github_sha1_bot"
         "context7"
         "atlassian"
         "terminal"
@@ -234,6 +235,7 @@ let
         "notion"
         "github"
         "github_app"
+        "github_sha1_bot"
         "context7"
         "atlassian"
         "terminal"
