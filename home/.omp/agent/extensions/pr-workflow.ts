@@ -526,12 +526,24 @@ ${org ? "" : `<label>Routing <select name="mode">
             pending.claim.threadTs !== opening.ts || pending.claim.head !== head)) return;
         const replyUrl = receipt[1];
         if (lastReply.get(target.url) === replyUrl) return;
-        lastReply.set(target.url, replyUrl);
+        const queued = await withDeliveryLock(dir, async () => {
+          if (lastReply.get(target.url) === replyUrl || (await stat(`${dir}.merged`, { throwIfNoEntry: false })) ||
+              await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return false;
+          await mkdir(dir, { recursive: true, mode: 0o700 });
+          await writeFile(join(dir, `${head}.rereview.json`), JSON.stringify({ status: "pending", replyUrl }), {
+            flag: "wx", mode: 0o600,
+          }).catch(error => {
+            if (error.code !== "EEXIST") throw error;
+          });
+          lastReply.set(target.url, replyUrl);
+          return true;
+        });
+        if (!queued) return;
         pi.sendMessage({
           customType: messageType,
-          content: `Monitor reply posted: ${replyUrl}. Read skill://pr-workflow and request Slack re-review once for ${target.url} at ${head} in the original thread. Do not wait for CI or require a new commit.`,
+          content: `Monitor reply posted: ${replyUrl}. Slack re-review is queued for ${target.url} at ${head}. Read skill://pr-workflow and complete the delivery in the original thread before ending this turn: record its Slack receipt, or use report_rereview_failure with the observed reason. Do not wait for CI or require a new commit.`,
           display: true,
-        }, { deliverAs: "aside" });
+        }, { deliverAs: "followUp", triggerTurn: true });
         return;
       }
       if (event.toolName === "bash" && typeof event.input.command === "string") {
@@ -605,7 +617,8 @@ ${org ? "" : `<label>Routing <select name="mode">
     description: "Use skill://pr-workflow to share a PR or request re-review in its existing Slack thread. Claims return the configured destination and rendered message without sending; complete them with a receipt or release them only if nothing was sent.",
     approval: "write",
     parameters: z.object({
-      action: z.enum(["share", "request_rereview", "begin_delivery", "record_delivery", "release_unsent"]),
+      action: z.enum(["share", "request_rereview", "begin_delivery", "record_delivery", "release_unsent", "report_rereview_failure"]),
+      reason: z.string().optional().describe("Observed blocker for a queued Slack re-review; omit secrets"),
       prUrl: z.string().optional().describe("Canonical GitHub PR URL for share or request_rereview"),
       headSha: z.string().optional().describe("Full pushed head SHA for request_rereview"),
       description: z.string().optional().describe("One or two plain-text lines summarizing the change, required for {{description}}"),
@@ -622,6 +635,23 @@ ${org ? "" : `<label>Routing <select name="mode">
         return result("PR workflow is only available in trusted main sessions.");
       }
       try {
+        if (params.action === "report_rereview_failure") {
+          const pr = params.prUrl && pullRequest(params.prUrl);
+          const head = params.headSha;
+          const reason = params.reason?.trim();
+          if (!pr || !head || !headPattern.test(head) || !reason || reason.length > 500) {
+            return result("Provide the queued PR URL, full head SHA, and observed failure reason.");
+          }
+          const dir = stateDirectory(pr);
+          return await withDeliveryLock(dir, async () => {
+            if (await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return result("Slack delivery already recorded.");
+            const path = join(dir, `${head}.rereview.json`);
+            const queued = await readJson<{ replyUrl: string }>(path);
+            if (!queued) return result("No queued Slack re-review for this PR head.");
+            await writeFile(path, JSON.stringify({ ...queued, status: "failed", reason }), { mode: 0o600 });
+            return result("Slack re-review failure recorded; an uncertain delivery must not be retried.");
+          });
+        }
         if (params.action === "share" || params.action === "request_rereview") {
           const pr = params.prUrl && pullRequest(params.prUrl);
           const route = pr && await routeFor(pr);
@@ -788,6 +818,9 @@ ${org ? "" : `<label>Routing <select name="mode">
             (claim.threadTs ? `?thread_ts=${claim.threadTs}&cid=${claim.channel}` : "") : undefined;
           const receipt = { channel: claim.channel, ts, head: claim.head, workspace: claim.workspace, permalink };
           await writeFile(receiptPath, JSON.stringify(receipt), { flag: "wx", mode: 0o600 });
+          await unlink(join(dir, `${match[3]}.rereview.json`)).catch(error => {
+            if (error.code !== "ENOENT") ctx.ui.notify("Slack receipt saved, but the pending re-review marker could not be removed.", "warning");
+          });
           return result("Slack delivery recorded.");
           });
         } finally {

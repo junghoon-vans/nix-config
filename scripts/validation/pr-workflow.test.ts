@@ -288,10 +288,16 @@ test("successful monitor replies request Slack re-review even at the original he
   await Promise.all([omp.event(reply), omp.event(reply)]);
   expect(omp.messages).toHaveLength(1);
   expect(omp.messages[0]).toContain(`${prUrl}#discussion_r123`);
-  expect(omp.messages[0]).toContain(`at ${openHead} in the original thread`);
+  expect(omp.messages[0]).toContain(`Slack re-review is queued for ${prUrl} at ${openHead}`);
   await omp.event({ ...reply, input: { action: "reply", body: "Not addressed" },
     content: [{ type: "text", text: `Replied on thread PRRT_2: ${prUrl}#discussion_r456` }] });
   expect(omp.messages[1]).toContain("Do not wait for CI or require a new commit");
+  const marker = join(scratch, "omp-pr-workflow", "example", "repo", "7", `${openHead}.rereview.json`);
+  expect(JSON.parse(await readFile(marker, "utf8")).status).toBe("pending");
+  await omp.raw("report_rereview_failure", { headSha: openHead, reason: "Thread composer unavailable" });
+  expect(JSON.parse(await readFile(marker, "utf8"))).toMatchObject({
+    status: "failed", reason: "Thread composer unavailable",
+  });
   const claim = await omp.run("request_rereview", { headSha: openHead });
   expect(claim.details?.threadTs).toBe(ts);
   const next = session();
@@ -310,6 +316,8 @@ test("successful monitor replies request Slack re-review even at the original he
   await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" },
     content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-125` }] });
   expect(next.messages).toHaveLength(2);
+  await next.run("record_delivery", { ticket: recovered.details!.ticket, channel, ts: "1735000000.100002" });
+  await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 test("dispatches only for configured repositories and successful native creation in a trusted main session", async () => {
