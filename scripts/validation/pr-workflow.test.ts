@@ -60,7 +60,7 @@ function session() {
   let hook: ((event: HookInput, ctx: typeof main) => Promise<void>) | undefined;
   let onMessage: ((event: { message: { role: string; customType: string; content: string } }, ctx: typeof main) => Promise<void>) | undefined;
   let beforePrompt: ((event: { reason: string }, ctx: typeof main) =>
-    { message: { customType: string; content: string; display: boolean } } | undefined) | undefined;
+    Promise<{ message: { customType: string; content: string; display: boolean } } | undefined>) | undefined;
   let setup: ((args: string, ctx: typeof main & { ui: SetupUI }) => Promise<void>) | undefined;
   prWorkflow({
     zod: { object: () => ({}), enum: () => schema, string: () => schema },
@@ -86,8 +86,8 @@ function session() {
     async restart(ctx = main) {
       await recovery?.({}, { ...ctx, ui: { notify(message) { warnings.push(message); } } });
     },
-    prompt(reason = "prompt", ctx = main) {
-      return beforePrompt?.({ reason }, ctx)?.message;
+    async prompt(reason = "prompt", ctx = main) {
+      return (await beforePrompt?.({ reason }, ctx))?.message;
     },
     async report(content: string, customType = "pr-monitor", ctx = main) {
       if (!onMessage) throw new Error("Missing message listener");
@@ -308,18 +308,18 @@ test("detects a standalone gh create with a literal PR body on stdin, but not a 
   expect(omp.messages).toEqual([`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`]);
 });
 
-test("gives PR creation guidance once per trusted main conversation branch before tools run", () => {
+test("gives PR creation guidance once per trusted main conversation branch before tools run", async () => {
   const omp = session();
-  const message = omp.prompt();
+  const message = await omp.prompt();
   expect(message?.content).toContain("standalone gh pr create");
   expect(message?.content).toContain("start pr_monitor afterward");
   expect(message?.display).toBe(false);
-  expect(omp.prompt("prompt", { ...main, sessionManager: {
+  expect(await omp.prompt("prompt", { ...main, sessionManager: {
     ...main.sessionManager,
     getBranch: () => [{ type: "custom_message", customType: message!.customType }],
   } })).toBeUndefined();
-  expect(omp.prompt("prompt", { ...main, agent: { kind: "worker" } })).toBeUndefined();
-  expect(omp.prompt("prompt", { ...main, isProjectTrusted: () => false })).toBeUndefined();
+  expect(await omp.prompt("prompt", { ...main, agent: { kind: "worker" } })).toBeUndefined();
+  expect(await omp.prompt("prompt", { ...main, isProjectTrusted: () => false })).toBeUndefined();
 });
 
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
@@ -398,6 +398,9 @@ test("successful monitor replies request Slack re-review even at the original he
   const marker = join(scratch, "omp-pr-workflow", "example", "repo", "7", `${openHead}.rereview.json`);
   const queued = JSON.parse(await readFile(marker, "utf8"));
   expect(queued.status).toBe("pending");
+  // The scheduled follow-up was never consumed. A normal prompt must carry the job itself.
+  expect((await omp.prompt())?.content).toContain(`Slack re-review is queued for ${prUrl} at ${openHead}`);
+  expect(JSON.parse(await readFile(marker, "utf8")).owner.turn).toBeTruthy();
   const failure = { headSha: openHead, reason: "Thread composer unavailable" };
   expect((await restarted.raw("report_rereview_failure", failure)).content[0].text).toContain("Only the scheduled owner");
   const child = Bun.spawn([process.execPath, "-e", ""], { stdout: "ignore" });

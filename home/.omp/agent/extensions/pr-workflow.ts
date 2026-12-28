@@ -240,12 +240,17 @@ export default function prWorkflow(pi: ExtensionAPI): void {
     join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "omp-pr-workflow", "routes.json");
   if (!isAbsolute(configFile)) return;
 
-  pi.on("before_agent_start", (event, ctx) => {
-    if (event.reason !== "prompt" || ctx.agent.kind !== "main" || !ctx.isProjectTrusted() ||
-        ctx.sessionManager.getBranch().some(entry => entry.type === "custom_message" && entry.customType === guidanceType)) return;
+  pi.on("before_agent_start", async (event, ctx) => {
+    if (event.reason !== "prompt" || ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
+    const recovered: string[] = [];
+    await recoverRereviews(ctx, recovered);
+    const hasGuidance = ctx.sessionManager.getBranch().some(entry => entry.type === "custom_message" && entry.customType === guidanceType);
+    if (hasGuidance && !recovered.length) return;
     return { message: {
-      customType: guidanceType,
-      content: "When opening a GitHub PR, create it in a dedicated OMP tool call so opted-in Slack sharing can observe the creation receipt. Use GitHub MCP create_pull_request, OMP github pr_create, or a standalone gh pr create in Bash. Push first and start pr_monitor afterward in separate calls; do not capture gh pr create in a substitution, pipeline, or command chain.",
+      customType: hasGuidance ? messageType : guidanceType,
+      content: [...(hasGuidance ? [] : [
+        "When opening a GitHub PR, create it in a dedicated OMP tool call so opted-in Slack sharing can observe the creation receipt. Use GitHub MCP create_pull_request, OMP github pr_create, or a standalone gh pr create in Bash. Push first and start pr_monitor afterward in separate calls; do not capture gh pr create in a substitution, pipeline, or command chain.",
+      ]), ...recovered].join("\n\n"),
       display: false,
     } };
   });
@@ -454,9 +459,11 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
   }
 
   const scheduler = randomUUID();
-  type SchedulerOwner = { pid: number; token: string; session: string };
+  const turnClaims = new Map<string, string>();
+  type SchedulerOwner = { pid: number; token: string; session: string; turn?: string };
   function schedulerOwner(ctx: ExtensionContext): SchedulerOwner {
-    return { pid: process.pid, token: scheduler, session: ctx.sessionManager.getSessionId() };
+    const session = ctx.sessionManager.getSessionId();
+    return { pid: process.pid, token: scheduler, session, turn: turnClaims.get(session) };
   }
   type RereviewJob = { status: "pending" | "failed"; replyUrl: string; owner?: SchedulerOwner };
 
@@ -480,10 +487,14 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     }
   }
 
+  function rereviewInstruction(pr: PullRequest, head: string, replyUrl: string) {
+    return `Monitor reply posted: ${replyUrl}. Slack re-review is queued for ${pr.url} at ${head}. Read skill://pr-workflow and complete the delivery in the original thread before ending this turn: record its Slack receipt, or use report_rereview_failure with the observed reason. Do not wait for CI or require a new commit.`;
+  }
+
   function scheduleRereview(pr: PullRequest, head: string, replyUrl: string) {
     pi.sendMessage({
       customType: messageType,
-      content: `Monitor reply posted: ${replyUrl}. Slack re-review is queued for ${pr.url} at ${head}. Read skill://pr-workflow and complete the delivery in the original thread before ending this turn: record its Slack receipt, or use report_rereview_failure with the observed reason. Do not wait for CI or require a new commit.`,
+      content: rereviewInstruction(pr, head, replyUrl),
       display: true,
     }, { deliverAs: "followUp", triggerTurn: true });
   }
@@ -535,8 +546,9 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     await cleanupTerminalReport(message.content, warning => ctx.ui.notify(warning, "warning"));
   });
 
-  async function recoverRereviews(ctx: ExtensionContext) {
+  async function recoverRereviews(ctx: ExtensionContext, promptInstructions?: string[]) {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
+    if (promptInstructions) turnClaims.set(ctx.sessionManager.getSessionId(), randomUUID());
     const root = stateRoot();
     try {
       for (const entry of await readdir(root, { recursive: true })) {
@@ -560,10 +572,12 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           const owner = schedulerOwner(ctx);
           const previous = queued.owner;
           // A switch discards the previous session's queued follow-up in this extension instance.
-          if (previous && !(previous.token === scheduler && previous.session !== owner.session) &&
+          if (previous && !(previous.token === scheduler &&
+                (previous.session !== owner.session || (promptInstructions && previous.turn !== owner.turn))) &&
               schedulerAlive(previous.pid)) return;
           await replaceRereviewJob(path, { ...queued, owner });
-          scheduleRereview(pr, head, queued.replyUrl);
+          if (promptInstructions) promptInstructions.push(rereviewInstruction(pr, head, queued.replyUrl));
+          else scheduleRereview(pr, head, queued.replyUrl);
         });
       }
     } catch (error) {
@@ -753,7 +767,8 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             const path = join(dir, `${head}.rereview.json`);
             const queued = await readJson<RereviewJob>(path);
             if (!queued) return result("No queued Slack re-review for this PR head.");
-            if (queued.owner?.token !== scheduler || queued.owner.session !== ctx.sessionManager.getSessionId()) {
+            const current = schedulerOwner(ctx);
+            if (queued.owner?.token !== scheduler || queued.owner.session !== current.session || queued.owner.turn !== current.turn) {
               return result("Only the scheduled owner can report this Slack re-review failure.");
             }
             await replaceRereviewJob(path, { ...queued, status: "failed", reason });
@@ -899,8 +914,9 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             if (params.action === "begin_delivery") {
               if (match[3] !== "opened") {
                 const queued = await readJson<RereviewJob>(join(dir, `${match[3]}.rereview.json`));
+                const current = schedulerOwner(ctx);
                 if (queued?.owner && (queued.owner.token !== scheduler ||
-                    queued.owner.session !== ctx.sessionManager.getSessionId())) {
+                    queued.owner.session !== current.session || queued.owner.turn !== current.turn)) {
                   return result("This Slack re-review is scheduled in another session; do not send.");
                 }
               }
