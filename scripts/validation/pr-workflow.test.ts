@@ -143,10 +143,10 @@ test("a recent matching GitHub MCP read verifies one delivery without starting a
   expect((await omp.run("share")).details).toBeUndefined();
 });
 
-test("confirmed monitor fixes prompt one re-review per new head, not on failed, stale or unrelated replies", async () => {
+test("successful monitor replies prompt assessment regardless of wording until re-review is claimed", async () => {
   const omp = session();
   const reply = {
-    toolName: "pr_monitor", input: { action: "reply", body: "Addressed in bbbbbbb: fixed it" },
+    toolName: "pr_monitor", input: { action: "reply", body: "반영했습니다." },
     content: [{ type: "text", text: `Replied on thread PRRT_1: ${prUrl}#discussion_r123` }],
   };
   await omp.event(reply);
@@ -154,13 +154,16 @@ test("confirmed monitor fixes prompt one re-review per new head, not on failed, 
   await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
   await omp.event({ ...reply, input: { action: "reply", body: "Addressed in aaaaaaa: no new commits" } });
   omp.remote.headRefOid = reviewHead;
-  await omp.event({ ...reply, input: { action: "reply", body: "Not addressed in bbbbbbb" } });
-  await omp.event({ ...reply, input: { action: "reply", body: "Addressed in ccccccc: stale" } });
+  await omp.event({ ...reply, isError: true });
   await omp.event({ ...reply, content: [{ type: "text", text: "Cannot reply on example/repo#7: error" }] });
   expect(omp.messages).toEqual([]);
   await Promise.all([omp.event(reply), omp.event(reply)]);
   expect(omp.messages).toHaveLength(1);
-  expect(omp.messages[0]).toContain(`${prUrl} at ${reviewHead}`);
+  expect(omp.messages[0]).toContain(`${prUrl}#discussion_r123`);
+  expect(omp.messages[0]).toContain(`assess whether the pushed changes at ${reviewHead}`);
+  await omp.event({ ...reply, input: { action: "reply", body: "Not addressed" },
+    content: [{ type: "text", text: `Replied on thread PRRT_2: ${prUrl}#discussion_r456` }] });
+  expect(omp.messages[1]).toContain("Otherwise skip");
   const claim = await omp.run("request_rereview", { headSha: reviewHead });
   expect(claim.details?.threadTs).toBe(ts);
   const next = session();
@@ -172,7 +175,7 @@ test("confirmed monitor fixes prompt one re-review per new head, not on failed, 
   await next.event(shell);
   expect(next.messages).toEqual([]);
   next.remote.headRefOid = "c".repeat(40);
-  await next.event({ ...shell, input: { command: shell.input.command.replace("bbbbbbb", "ccccccc") } });
+  await next.event({ ...shell, input: { command: "pr_monitor reply --pr example/repo#7 --body '수정 완료'" } });
   expect(next.messages).toHaveLength(1);
 });
 
