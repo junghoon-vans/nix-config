@@ -11,6 +11,7 @@ const headPattern = /^[0-9a-f]{40}$/;
 const channelPattern = /^[CG][A-Z0-9]+$/;
 const timePattern = /^\d+\.\d{6}$/;
 const messageType = "nix-config.pr-workflow";
+const guidanceType = `${messageType}.creation-guidance`;
 const defaultTemplates = {
   share: "PR for review: {{pr_url}}",
   request_rereview: "Please take another look: {{pr_url}}",
@@ -18,7 +19,7 @@ const defaultTemplates = {
 
 type PullRequest = { repo: string; number: string; url: string };
 type Claim = { ticket: string; channel: string; head: string; threadTs?: string; workspace?: string; transport: "mcp" | "ego"; prepared?: true };
-type Delivery = Claim & { prUrl: string; message: string; browserUrl?: string; mcpServer?: string };
+type Delivery = Claim & { prUrl: string; message: string; browserUrl?: string; mcpServer?: string; hideLinkPreviews: boolean };
 type Receipt = { channel: string; ts: string; head: string; workspace?: string; permalink?: string };
 type Template = string | { file: string };
 type Route = {
@@ -26,6 +27,7 @@ type Route = {
   workspace?: string;
   mcpServer?: string;
   egoFallback?: boolean;
+  hideLinkPreviews?: boolean;
   mentions?: string[];
   shareMentions?: string[];
   rereviewMentions?: string[];
@@ -238,6 +240,16 @@ export default function prWorkflow(pi: ExtensionAPI): void {
     join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "omp-pr-workflow", "routes.json");
   if (!isAbsolute(configFile)) return;
 
+  pi.on("before_agent_start", (event, ctx) => {
+    if (event.reason !== "prompt" || ctx.agent.kind !== "main" || !ctx.isProjectTrusted() ||
+        ctx.sessionManager.getBranch().some(entry => entry.type === "custom_message" && entry.customType === guidanceType)) return;
+    return { message: {
+      customType: guidanceType,
+      content: "When opening a GitHub PR, create it in a dedicated OMP tool call so opted-in Slack sharing can observe the creation receipt. Use GitHub MCP create_pull_request, OMP github pr_create, or a standalone gh pr create in Bash. Push first and start pr_monitor afterward in separate calls; do not capture gh pr create in a substitution, pipeline, or command chain.",
+      display: false,
+    } };
+  });
+
   pi.registerCommand("pr-workflow", {
     description: "Configure Slack review notifications for a repository, organization, or personal GitHub owner",
     async handler(args, ctx) {
@@ -277,11 +289,13 @@ export default function prWorkflow(pi: ExtensionAPI): void {
           ? value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
           : "";
         let fields = {
-          mode: !org && previous === null ? "block" : inherited && !previous ? "inherit" : "custom",
+          mode: !org && previous === null ? "block" :
+            inherited && !Object.keys(previous ?? {}).some(field => field !== "hideLinkPreviews") ? "inherit" : "custom",
           channel: previous?.channel,
           workspace: previous?.workspace ?? "",
           mcpServer: previous?.mcpServer ?? "",
           egoMode: previous?.egoFallback === true ? "on" : previous?.egoFallback === false ? "off" : "inherit",
+          previewMode: previous?.hideLinkPreviews === true ? "hide" : previous?.hideLinkPreviews === false ? "keep" : "inherit",
           share: templateField(previous?.templates?.share),
           request_rereview: templateField(previous?.templates?.request_rereview),
         };
@@ -294,7 +308,7 @@ export default function prWorkflow(pi: ExtensionAPI): void {
 <p>Saving does not send a message. Blank templates inherit from the organization when available, then use the built-in defaults.</p>
 ${error ? `<p><strong>${escapeHtml(error)}</strong></p>` : ""}
 ${org ? "" : `<label>Routing <select name="mode">
-<option value="custom"${fields.mode === "custom" ? " selected" : ""}>Override channel or templates for this repository</option>
+<option value="custom"${fields.mode === "custom" ? " selected" : ""}>Override repository settings</option>
 <option value="inherit"${fields.mode === "inherit" ? " selected" : ""}>Use organization default, if configured</option>
 <option value="block"${fields.mode === "block" ? " selected" : ""}>Never share this repository</option>
 </select></label>`}
@@ -311,21 +325,29 @@ ${org ? "" : `<label>Routing <select name="mode">
 <option value="on"${fields.egoMode === "on" ? " selected" : ""}>Allow Ego Lite in the configured workspace</option>
 </select></label>
 <p>Ego Lite needs a workspace URL and will not replace a configured but disconnected or failed Slack MCP.</p>
+<label>Link previews <select name="previewMode">
+${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " selected" : ""}>Follow organization setting</option>`}
+<option value="keep"${fields.previewMode === "keep" || (org && fields.previewMode === "inherit") ? " selected" : ""}>Keep Slack defaults</option>
+<option value="hide"${fields.previewMode === "hide" ? " selected" : ""}>Hide link previews</option>
+</select></label>
 </form>`);
           if (!response || response.timedOut) return;
-          const { mode, channel: rawChannel, share, request_rereview, workspace: rawWorkspace, mcpServer: rawServer, egoMode } = response.data;
+          const { mode, channel: rawChannel, share, request_rereview, workspace: rawWorkspace, mcpServer: rawServer, egoMode, previewMode } = response.data;
           if (typeof rawChannel !== "string" || (!org && mode !== "custom" && mode !== "inherit" && mode !== "block")) return;
           fields = { mode: org ? "custom" : String(mode), channel: rawChannel,
             workspace: typeof rawWorkspace === "string" ? rawWorkspace.trim() : "",
             mcpServer: typeof rawServer === "string" ? rawServer.trim() : "",
             egoMode: egoMode === "on" || egoMode === "off" ? egoMode : "inherit",
+            previewMode: previewMode === "hide" || previewMode === "keep" ? previewMode : "inherit",
             share: typeof share === "string" ? share : "", request_rereview: typeof request_rereview === "string" ? request_rereview : "" };
           const input = rawChannel.trim();
           let next: Route | null | undefined;
           let notice: string;
+          const hideLinkPreviews = fields.previewMode === "inherit" ? undefined : fields.previewMode === "hide";
           if (!org && mode === "inherit") {
-            if (inherited && previous !== undefined && !(await ctx.ui.confirm("Use the organization default?", `Replace the repository setting for ${key} with the organization route (${inherited.channel}).`))) return;
-            notice = `Slack routing for ${key} now follows its organization default, if configured.`;
+            if (inherited && previous !== undefined && !(await ctx.ui.confirm("Use the organization default?", `Replace the repository setting for ${key} with the organization route (${inherited.channel}) and keep only the selected link preview preference.`))) return;
+            if (hideLinkPreviews !== undefined) next = { hideLinkPreviews };
+            notice = `Slack routing for ${key} now follows its organization default, if configured, with the selected link preview preference.`;
           } else if ((!org && mode === "block") || (org && !input)) {
             if (org && !previous) return;
             const description = org
@@ -377,7 +399,7 @@ ${org ? "" : `<label>Routing <select name="mode">
               if (!(await ctx.ui.confirm(ownerScope ? "Enable an owner default?" : "Enable an organization default?",
                 `PRs from every repository under ${org} without an override or block can be shared to ${channel}${workspace ? ` in ${workspace}` : ""}.`))) return;
             }
-            next = { channel, workspace, mcpServer, egoFallback, templates, mentions: previous?.mentions,
+            next = { channel, workspace, mcpServer, egoFallback, hideLinkPreviews, templates, mentions: previous?.mentions,
               shareMentions: previous?.shareMentions, rereviewMentions: previous?.rereviewMentions, jiraBaseUrl: previous?.jiraBaseUrl };
             notice = `Slack route saved for ${key} (${effectiveChannel}).`;
           }
@@ -405,7 +427,8 @@ ${org ? "" : `<label>Routing <select name="mode">
           (route.channel !== undefined && (typeof route.channel !== "string" || !channelPattern.test(route.channel))) ||
           (route.workspace !== undefined && (typeof route.workspace !== "string" || !slackWorkspace(route.workspace))) ||
           (route.mcpServer !== undefined && (typeof route.mcpServer !== "string" || !/^[\w][\w.-]*$/.test(route.mcpServer))) ||
-          (route.egoFallback !== undefined && typeof route.egoFallback !== "boolean")) return;
+          (route.egoFallback !== undefined && typeof route.egoFallback !== "boolean") ||
+          (route.hideLinkPreviews !== undefined && typeof route.hideLinkPreviews !== "boolean")) return;
       for (const mentions of [route.mentions, route.shareMentions, route.rereviewMentions]) {
         if (mentions !== undefined && (!Array.isArray(mentions) ||
             mentions.some(id => typeof id !== "string" || !/^[UW][A-Z0-9]{8,}$/.test(id)))) return;
@@ -422,6 +445,7 @@ ${org ? "" : `<label>Routing <select name="mode">
     return {
       channel, workspace: workspace && slackWorkspace(workspace), mcpServer: repo?.mcpServer ?? org?.mcpServer,
       egoFallback: repo?.egoFallback ?? org?.egoFallback,
+      hideLinkPreviews: repo?.hideLinkPreviews ?? org?.hideLinkPreviews,
       shareMentions: repo?.shareMentions ?? repo?.mentions ?? org?.shareMentions ?? org?.mentions,
       rereviewMentions: repo?.rereviewMentions ?? repo?.mentions ?? org?.rereviewMentions ?? org?.mentions,
       jiraBaseUrl: repo?.jiraBaseUrl ?? org?.jiraBaseUrl,
@@ -610,12 +634,19 @@ ${org ? "" : `<label>Routing <select name="mode">
         if (event.details?.exitCode || event.details?.outputIncomplete || text?.type !== "text") return;
         const command = event.input.command.trim();
         if (/^gh[ \t]+pr[ \t]+create(?:[ \t]|$)/.test(command)) {
-          // Only accept direct calls with a canonical PR URL, not scripts or pipelines.
-          // Ignore shell operators inside literal arguments, but reject expansions and dynamic commands.
-          // Consume comments before quote masking can swallow their terminating newline.
-          const argumentsText = command.replace(/(?<=[ \t\n])#[^\r\n]*|'[^']*'|"(?:\\[\s\S]|[^"\\`$])*"/g, "arg");
-          if (/[;&|<>()`$'"\r\n\\]/.test(argumentsText)) return;
-          pr = pullRequest(text.text.trim());
+          // Mask comments and literal arguments before checking active shell syntax.
+          const inertShellText = /(?<=[ \t\n])#[^\r\n]*|'[^']*'|"(?:\\[\s\S]|[^"\\`$])*"/g;
+          // A quoted heredoc at the end of a single command is literal stdin.
+          // Its first terminator must be the last line; anything after it could be another command.
+          const heredoc = /^([^\r\n]*?)[ \t]+<<[ \t]*'([A-Za-z_]\w*)'[ \t]*\r?\n/.exec(command);
+          let invocation = command;
+          if (heredoc && /[ \t]+<<[ \t]*arg[ \t]*\r?\n$/.test(heredoc[0].replace(inertShellText, "arg"))) {
+            const lines = command.slice(heredoc[0].length).split(/\r?\n/);
+            if (lines.indexOf(heredoc[2]) === lines.length - 1) invocation = heredoc[1];
+          }
+          if (/[;&|<>()`$'"\r\n\\]/.test(invocation.replace(inertShellText, "arg"))) return;
+          // OMP may show CLI hints alongside stdout. Still require exactly one canonical receipt.
+          pr = pullRequest(text.text.split(/\r?\n/).filter(line => !/^hint:(?: |$)/.test(line)).join("\n").trim());
           if (!pr || !(await routeFor(pr))) return;
           // GitHub knows whether creation produced a draft, regardless of shell spelling.
           const view = await pi.exec("gh", ["pr", "view", pr.url, "--json", "url,isDraft,state"], {
@@ -806,7 +837,7 @@ ${org ? "" : `<label>Routing <select name="mode">
             }
           }
           const browserUrl = transport === "ego" ? `${workspace}/archives/${channel}${threadTs ? `/p${threadTs.replace(".", "")}` : ""}` : undefined;
-          const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer };
+          const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer, hideLinkPreviews: route.hideLinkPreviews ?? false };
           return result(JSON.stringify(details), details);
           });
         }

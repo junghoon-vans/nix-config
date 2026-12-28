@@ -14,7 +14,10 @@ const stateKey = "XDG_STATE_HOME";
 const originalConfig = process.env[configKey];
 const originalState = process.env[stateKey];
 const originalConfigHome = process.env.XDG_CONFIG_HOME;
-const main = { cwd: "/", agent: { kind: "main" }, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "test" } };
+const main = { cwd: "/", agent: { kind: "main" }, isProjectTrusted: () => true, sessionManager: {
+  getSessionId: () => "test",
+  getBranch: (): { type: string; customType: string }[] => [],
+} };
 let scratch: string;
 
 beforeEach(async () => {
@@ -34,7 +37,7 @@ afterEach(async () => {
 });
 
 type ToolResult = { content: { text: string }[]; details?: {
-  ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string;
+  ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string; hideLinkPreviews: boolean;
 } };
 type HookInput = {
   toolName: string; input: { op?: string; draft?: boolean; command?: string; owner?: string; repo?: string; action?: string; body?: string }; isError: boolean;
@@ -56,15 +59,18 @@ function session() {
   let execute: ((id: string, params: Record<string, string>, signal: undefined, update: undefined, ctx: typeof main) => Promise<ToolResult>) | undefined;
   let hook: ((event: HookInput, ctx: typeof main) => Promise<void>) | undefined;
   let onMessage: ((event: { message: { role: string; customType: string; content: string } }, ctx: typeof main) => Promise<void>) | undefined;
+  let beforePrompt: ((event: { reason: string }, ctx: typeof main) =>
+    { message: { customType: string; content: string; display: boolean } } | undefined) | undefined;
   let setup: ((args: string, ctx: typeof main & { ui: SetupUI }) => Promise<void>) | undefined;
   prWorkflow({
     zod: { object: () => ({}), enum: () => schema, string: () => schema },
     registerTool: (tool: { execute: typeof execute }) => { execute = tool.execute; },
     registerCommand: (_name: string, command: { handler: typeof setup }) => { setup = command.handler; },
-    on(name: string, handler: typeof hook | typeof onMessage | typeof recovery) {
+    on(name: string, handler: typeof hook | typeof onMessage | typeof recovery | typeof beforePrompt) {
       if (name === "session_start") recovery = handler as typeof recovery;
       if (name === "tool_result") hook = handler as typeof hook;
       if (name === "message_end") onMessage = handler as typeof onMessage;
+      if (name === "before_agent_start") beforePrompt = handler as typeof beforePrompt;
     },
     sendMessage: (message: { content: string }) => { messages.push(message.content); },
     getAllTools: () => mcpTools,
@@ -79,6 +85,9 @@ function session() {
     warnings,
     async restart() {
       await recovery?.({}, { ...main, ui: { notify(message) { warnings.push(message); } } });
+    },
+    prompt(reason = "prompt", ctx = main) {
+      return beforePrompt?.({ reason }, ctx)?.message;
     },
     async report(content: string, customType = "pr-monitor", ctx = main) {
       if (!onMessage) throw new Error("Missing message listener");
@@ -228,6 +237,89 @@ test("detects successful standalone gh PR creation without accepting drafts or u
   omp.remote.url = prUrl.replace("/example/repo/", "/Example/Repo/");
   await notify('gh pr create --title "--draft" --body "Summary"');
   expect(omp.messages).toEqual(Array(5).fill(`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`));
+});
+
+test("preview suppression is opt-in, inherited, and can be disabled by the repository", async () => {
+  const omp = session();
+  expect((await omp.run("share")).details?.hideLinkPreviews).toBe(false);
+  const path = process.env[configKey]!;
+  await writeFile(path, JSON.stringify({ "example/*": { channel, hideLinkPreviews: true } }));
+  const opening = (await omp.run("share")).details!;
+  expect(opening.hideLinkPreviews).toBe(true);
+  await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  omp.remote.headRefOid = reviewHead;
+  expect((await omp.run("request_rereview", { headSha: reviewHead })).details?.hideLinkPreviews).toBe(true);
+  await writeFile(path, JSON.stringify({
+    "example/*": { channel, hideLinkPreviews: true },
+    "example/repo": { hideLinkPreviews: false },
+  }));
+  expect((await omp.run("request_rereview", { headSha: reviewHead })).details?.hideLinkPreviews).toBe(false);
+});
+
+test("saving only the preview preference retains inherited routing", async () => {
+  const path = process.env[configKey]!;
+  const owner = { channel };
+  await writeFile(path, JSON.stringify({ "example/*": owner }));
+  const omp = session();
+  await omp.setup({
+    async formDialog() { return { data: { mode: "inherit", channel: "", previewMode: "hide" } }; },
+    async confirm() { throw new Error("No previous override to replace"); },
+    notify() {},
+  }, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+    "example/*": owner, "example/repo": { hideLinkPreviews: true },
+  });
+  expect((await omp.run("share")).details).toMatchObject({ channel, hideLinkPreviews: true });
+  await omp.setup({
+    async formDialog(html) {
+      expect(html).toContain('value="inherit" selected>Use organization default');
+      return { data: { mode: "inherit", channel: "", previewMode: "inherit" } };
+    },
+    async confirm() { return true; },
+    notify() {},
+  }, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/*": owner });
+  await omp.setup({
+    async formDialog(html) {
+      expect(html.match(/>Keep Slack defaults<\/option>/g)).toHaveLength(1);
+      return undefined;
+    },
+    async confirm() { return false; },
+    notify() {},
+  }, "org example");
+});
+
+test("detects a standalone gh create with a literal PR body on stdin, but not a command chain", async () => {
+  const omp = session();
+  const header = 'gh pr create --repo example/repo --base main --head feature --title "Fix trigger" --body-file -';
+  const command = `${header} <<'PR_BODY'\n## Summary\n- Keep $variables and \`commands\` literal\nPR_BODY`;
+  const notify = (command: string, text = `${prUrl}\n`) => omp.event({
+    toolName: "bash", input: { command }, content: [{ type: "text", text }],
+  });
+  await notify(`git push && pr_url=$(${command}\n) && printf '%s\\n' "$pr_url" && pr_monitor start --pr "$pr_url"`);
+  await notify(`${command}\nprintf '%s\\n' "${prUrl}"\nPR_BODY`);
+  await notify(`${header} <<PR_BODY\n$(echo dynamic)\nPR_BODY`);
+  await notify(`${header} <<'PR_BODY' && echo unrelated\n## Summary\nPR_BODY`);
+  await notify(`${header} # not a heredoc <<'PR_BODY'\nprintf '%s\\n' "${prUrl}"\nPR_BODY`);
+  await notify(command, `hint: Review the pull request\n${prUrl}\n${prUrl.replace("/7", "/8")}\n`);
+  expect(omp.messages).toEqual([]);
+
+  await notify(command, `hint: Review the pull request\n${prUrl}\nhint: Use the PR page to check status\n`);
+  expect(omp.messages).toEqual([`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`]);
+});
+
+test("gives PR creation guidance once per trusted main conversation branch before tools run", () => {
+  const omp = session();
+  const message = omp.prompt();
+  expect(message?.content).toContain("standalone gh pr create");
+  expect(message?.content).toContain("start pr_monitor afterward");
+  expect(message?.display).toBe(false);
+  expect(omp.prompt("prompt", { ...main, sessionManager: {
+    ...main.sessionManager,
+    getBranch: () => [{ type: "custom_message", customType: message!.customType }],
+  } })).toBeUndefined();
+  expect(omp.prompt("prompt", { ...main, agent: { kind: "worker" } })).toBeUndefined();
+  expect(omp.prompt("prompt", { ...main, isProjectTrusted: () => false })).toBeUndefined();
 });
 
 test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
