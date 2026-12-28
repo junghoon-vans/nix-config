@@ -37,8 +37,8 @@ type ToolResult = { content: { text: string }[]; details?: {
   ticket: string; channel: string; threadTs?: string; message: string; transport: string; workspace?: string; browserUrl?: string;
 } };
 type HookInput = {
-  toolName: string; input: { op?: string; draft?: boolean; command?: string }; isError: boolean;
-  content: { type: string; text: string }[]; details?: { exitCode?: number };
+  toolName: string; input: { op?: string; draft?: boolean; command?: string; owner?: string; repo?: string }; isError: boolean;
+  content: { type: string; text: string }[]; details?: { exitCode?: number; structuredContent?: unknown };
 };
 type SetupUI = {
   formDialog: (html: string) => Promise<{ data: Record<string, string> } | undefined>;
@@ -49,7 +49,7 @@ type SetupUI = {
 function session() {
   const remote = { url: prUrl, state: "OPEN", isDraft: false, headRefOid: openHead, body: "", headRefName: "" };
   const messages: string[] = [];
-  const mcpTools: { mcpServerName: string; mcpToolName: string }[] = [];
+  const mcpTools: { name?: string; mcpServerName: string; mcpToolName: string }[] = [];
   const schema = { optional: () => ({ describe: () => ({}) }) };
   let execute: ((id: string, params: Record<string, string>, signal: undefined, update: undefined, ctx: typeof main) => Promise<ToolResult>) | undefined;
   let hook: ((event: HookInput, ctx: typeof main) => Promise<void>) | undefined;
@@ -92,6 +92,56 @@ function session() {
     },
   };
 }
+
+test("GitHub MCP create accepts structured and text receipts but rejects lookalikes, drafts, and mismatched repositories", async () => {
+  const omp = session();
+  const toolName = "mcp__github_create_pull_request";
+  const tool = { name: toolName, mcpServerName: "github", mcpToolName: "create_pull_request" };
+  const input = { owner: "Example", repo: "repo" };
+  const receipt = { html_url: prUrl };
+  const event = { toolName, input, content: [{ type: "text", text: JSON.stringify(receipt) }] };
+  await omp.event(event);
+  omp.mcpTools.push(tool);
+  await omp.event({ ...event, isError: true });
+  await omp.event({ ...event, input: { ...input, draft: true } });
+  await omp.event({ ...event, input: { ...input, repo: "other" } });
+  await omp.event({ ...event, details: { structuredContent: { ...receipt, draft: true } } });
+  await omp.event({ ...event, details: { structuredContent: { ...receipt, number: 8 } } });
+  expect(omp.messages).toEqual([]);
+  await omp.event(event);
+  await omp.event({ ...event, content: [], details: { structuredContent: receipt } });
+  expect(omp.messages).toEqual(Array(2).fill(`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`));
+});
+
+test("shell bridge accepts a successful positional GitHub MCP create receipt, never arbitrary PR links", async () => {
+  const omp = session();
+  const command = "mcp-github create_pull_request example repo title feature main";
+  const event = { toolName: "bash", input: { command }, content: [{ type: "text", text: JSON.stringify({ html_url: prUrl }) }] };
+  await omp.event({ ...event, input: { command: "mcp-github pull_request_read get example repo 7" } });
+  await omp.event({ ...event, input: { command: `${command} --draft` } });
+  await omp.event({ ...event, details: { exitCode: 1 } });
+  await omp.event({ ...event, content: [{ type: "text", text: prUrl }] });
+  expect(omp.messages).toEqual([]);
+  await omp.event(event);
+  expect(omp.messages).toEqual([`PR created: ${prUrl}. Read skill://pr-workflow to handle the opt-in Slack share.`]);
+});
+
+test("a recent matching GitHub MCP read verifies one delivery without starting a share or needing CLI access", async () => {
+  const omp = session();
+  omp.remote.state = "CLOSED";
+  const read = {
+    toolName: "bash", input: { command: "mcp-github pull_request_read get example repo 7" },
+    content: [{ type: "text", text: JSON.stringify({ html_url: prUrl, state: "open", draft: false, head: { sha: openHead } }) }],
+  };
+  await omp.event({ ...read, input: { command: "mcp-github pull_request_read get example repo 8" } });
+  expect((await omp.run("share")).details).toBeUndefined();
+  await omp.event(read);
+  expect(omp.messages).toEqual([]);
+  const share = await omp.run("share");
+  expect(share.details?.channel).toBe(channel);
+  await omp.run("release_unsent", { ticket: share.details!.ticket });
+  expect((await omp.run("share")).details).toBeUndefined();
+});
 
 test("dispatches only for configured repositories and successful native creation in a trusted main session", async () => {
   const activePath = process.env[configKey];

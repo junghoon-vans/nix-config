@@ -4,6 +4,8 @@ Nix installs the pinned OMP release from `modules/omp.nix`. Home Manager deploys
 files from `home/.omp/agent/` to `~/.omp/agent/`; Zed invokes
 `/run/current-system/sw/bin/omp acp`.
 
+See [PR workflow: share and request re-review in Slack](omp/extentions/pr-workflow.md) for setup and daily use.
+
 ## Shared and machine-local settings
 
 The repository owns shared settings in `home/.omp/agent/config.yml`. The packaged executable

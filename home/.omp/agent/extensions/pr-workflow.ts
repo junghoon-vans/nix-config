@@ -193,6 +193,15 @@ function renderMessage(
   if (message.trim() && message.length <= 3000 && !message.includes("{{") && !message.includes("}}")) return message;
 }
 
+function createdByGitHubMcp(value: unknown, owner: unknown, repo: unknown): PullRequest | undefined {
+  if (!value || typeof value !== "object" || !("html_url" in value) || typeof value.html_url !== "string" ||
+      ("draft" in value && value.draft === true) || typeof owner !== "string" || typeof repo !== "string") return;
+  const pr = pullRequest(value.html_url);
+  if (!pr || pr.repo !== `${owner}/${repo}`.toLowerCase()) return;
+  if ("number" in value && value.number != null && String(value.number) !== pr.number) return;
+  return pr;
+}
+
 function result(text: string, details?: Delivery) {
   return { content: [{ type: "text" as const, text }], details };
 }
@@ -390,6 +399,7 @@ ${org ? "" : `<label>Routing <select name="mode">
   }
 
   let registry: { session: string; at: number; names: string[] } | undefined;
+  let verified: { session: string; at: number; url: string; headRefOid: string; body: string; headRefName: string } | undefined;
   pi.on("tool_result", async (event, ctx) => {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
     if (event.toolName === "bash" && event.input.command === "o2ctl mcp list") {
@@ -401,15 +411,44 @@ ${org ? "" : `<label>Routing <select name="mode">
       }
       return;
     }
-    if (event.isError || event.toolName !== "github" || event.input.op !== "pr_create" || event.input.draft === true) return;
-    // Pinned OMP does not expose sourceUrl in this hook. Only accept its create summary's URL row.
-    const text = event.content[0];
-    if (text?.type !== "text") return;
-    const row = /^# Created Pull Request #([1-9]\d*): [^\r\n]+\r?\n\r?\nURL: (\S+)(?:\r?\n|$)/.exec(text.text);
-    const pr = row && pullRequest(row[2]);
-    if (!pr || !row || pr.number !== row[1]) return;
+    if (event.isError || event.input.draft === true) return;
     try {
-      if (!(await routeFor(pr))) return;
+      const text = event.content[0];
+      if (event.toolName === "bash" && typeof event.input.command === "string") {
+        const read = /^mcp-github pull_request_read get ([\w-]+) ([\w.-]+) ([1-9]\d*)$/.exec(event.input.command.trim());
+        if (read) {
+          verified = undefined;
+          if (event.details?.exitCode || event.details?.outputIncomplete || text?.type !== "text") return;
+          const payload = JSON.parse(text.text);
+          const target = createdByGitHubMcp(payload, read[1], read[2]);
+          if (target?.number !== read[3] || payload.state !== "open" || payload.draft !== false ||
+              typeof payload.head?.sha !== "string" || !headPattern.test(payload.head.sha)) return;
+          verified = { session: ctx.sessionManager.getSessionId(), at: Date.now(), url: target.url,
+            headRefOid: payload.head.sha, body: payload.body ?? "", headRefName: payload.head.ref ?? "" };
+          return;
+        }
+      }
+      let pr: PullRequest | undefined;
+      if (event.toolName === "github" && event.input.op === "pr_create") {
+        if (text?.type !== "text") return;
+        const row = /^# Created Pull Request #([1-9]\d*): [^\r\n]+\r?\n\r?\nURL: (\S+)(?:\r?\n|$)/.exec(text.text);
+        if (!row) return;
+        pr = pullRequest(row[2]);
+        if (pr?.number !== row[1]) return;
+      } else if (event.toolName === "bash") {
+        if (event.details?.exitCode || event.details?.outputIncomplete || text?.type !== "text") return;
+        // OMP can expose GitHub MCP as a shell command. Require its exact verb and JSON output.
+        const match = /^mcp-github\s+create_pull_request\s+([\w-]+)\s+([\w.-]+)\s/.exec(event.input.command);
+        if (!match || /(?:^|\s)--draft(?:\s|$)/.test(event.input.command)) return;
+        pr = createdByGitHubMcp(JSON.parse(text.text), match[1], match[2]);
+      } else {
+        const tool = pi.getAllTools().find(item => item.name === event.toolName);
+        if (tool?.mcpServerName !== "github" || tool.mcpToolName !== "create_pull_request") return;
+        const details = event.details as { structuredContent?: unknown } | undefined;
+        const payload = details?.structuredContent ?? (text?.type === "text" ? JSON.parse(text.text) : undefined);
+        pr = createdByGitHubMcp(payload, event.input.owner, event.input.repo);
+      }
+      if (!pr || !(await routeFor(pr))) return;
       pi.sendMessage({
         customType: messageType,
         content: `PR created: ${pr.url}. Read skill://pr-workflow to handle the opt-in Slack share.`,
@@ -468,11 +507,19 @@ ${org ? "" : `<label>Routing <select name="mode">
           const body = await templateBody(configFile, template);
           const wantsJira = body?.includes("{{jira_url}}");
           const columns = "url,state,isDraft,headRefOid" + (wantsJira && !params.jiraUrl ? ",body,headRefName" : "");
-          const remote = await pi.exec("gh", ["pr", "view", pr.url, "--json", columns], {
-            cwd: ctx.cwd, signal, timeout: 5000,
-          });
-          if (remote.code !== 0) return result("Could not verify the PR on GitHub; do not send.");
-          const { url, state, isDraft, headRefOid: head, body: prBody, headRefName } = JSON.parse(remote.stdout);
+          const snapshot = verified;
+          verified = undefined;
+          let remote;
+          if (snapshot?.url === pr.url && snapshot.session === ctx.sessionManager.getSessionId() && Date.now() - snapshot.at < 30_000) {
+            remote = { ...snapshot, state: "OPEN", isDraft: false };
+          } else {
+            const view = await pi.exec("gh", ["pr", "view", pr.url, "--json", columns], {
+              cwd: ctx.cwd, signal, timeout: 5000,
+            });
+            if (view.code !== 0) return result(`Could not verify the PR. Run mcp-github pull_request_read get ${pr.repo.replace("/", " ")} ${pr.number} and retry; do not send yet.`);
+            remote = JSON.parse(view.stdout);
+          }
+          const { url, state, isDraft, headRefOid: head, body: prBody, headRefName } = remote;
           if (typeof url !== "string" || pullRequest(url)?.url !== pr.url || state !== "OPEN" ||
               isDraft !== false || typeof head !== "string" || !headPattern.test(head)) {
             return result("PR is not a verified open, non-draft PR; do not send.");
