@@ -54,6 +54,7 @@ function session() {
   const messages: string[] = [];
   const warnings: string[] = [];
   let recovery: ((event: unknown, ctx: typeof main & { ui: { notify(message: string): void } }) => Promise<void>) | undefined;
+  let shutdown: typeof recovery;
   const mcpTools: { name?: string; mcpServerName: string; mcpToolName: string }[] = [];
   const schema = { optional: () => ({ describe: () => ({}) }) };
   let execute: ((id: string, params: Record<string, string>, signal: undefined, update: undefined, ctx: typeof main) => Promise<ToolResult>) | undefined;
@@ -68,6 +69,7 @@ function session() {
     registerCommand: (_name: string, command: { handler: typeof setup }) => { setup = command.handler; },
     on(name: string, handler: typeof hook | typeof onMessage | typeof recovery | typeof beforePrompt) {
       if (name === "session_start") recovery = handler as typeof recovery;
+      if (name === "session_shutdown") shutdown = handler as typeof shutdown;
       if (name === "tool_result") hook = handler as typeof hook;
       if (name === "message_end") onMessage = handler as typeof onMessage;
       if (name === "before_agent_start") beforePrompt = handler as typeof beforePrompt;
@@ -83,6 +85,9 @@ function session() {
   return {
     remote, messages, mcpTools,
     warnings,
+    async shutdown() {
+      await shutdown?.({}, { ...main, ui: { notify(message) { warnings.push(message); } } });
+    },
     async restart(ctx = main) {
       await recovery?.({}, { ...ctx, ui: { notify(message) { warnings.push(message); } } });
     },
@@ -445,6 +450,26 @@ test("successful monitor replies request Slack re-review even at the original he
   expect(afterStart.warnings[0]).toContain("may already have started");
   await next.run("record_delivery", { ticket: recovered.details!.ticket, channel, ts: "1735000000.100002" });
   await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("reload hands off an unstarted job even beside a malformed marker", async () => {
+  const outgoing = session();
+  const opening = (await outgoing.run("share")).details!;
+  await outgoing.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  await outgoing.event({
+    toolName: "pr_monitor", input: { action: "reply" },
+    content: [{ type: "text", text: `Replied on thread PRRT_1: ${prUrl}#discussion_r123` }],
+  });
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+  await writeFile(join(dir, `${"0".repeat(40)}.rereview.json`), "{");
+  await outgoing.shutdown();
+  const replacement = session();
+  await replacement.restart();
+  expect(replacement.warnings).toContain(`Ignoring malformed Slack re-review record for ${prUrl} at ${"0".repeat(40)}.`);
+  expect(replacement.messages).toHaveLength(1);
+  const claim = await replacement.raw("request_rereview", { headSha: openHead });
+  expect(claim.details?.threadTs).toBe(ts);
+  expect((await replacement.raw("begin_delivery", { ticket: claim.details!.ticket })).content[0].text).toContain("send once now");
 });
 
 test("dispatches only for configured repositories and successful native creation in a trusted main session", async () => {

@@ -546,7 +546,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     await cleanupTerminalReport(message.content, warning => ctx.ui.notify(warning, "warning"));
   });
 
-  async function recoverRereviews(ctx: ExtensionContext, promptInstructions?: string[]) {
+  async function recoverRereviews(ctx: ExtensionContext, promptInstructions?: string[], release = false) {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
     if (promptInstructions) turnClaims.set(ctx.sessionManager.getSessionId(), randomUUID());
     const root = stateRoot();
@@ -562,11 +562,19 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           if (await stat(`${dir}.merged`, { throwIfNoEntry: false }) ||
               await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return;
           const path = join(root, entry);
-          const queued = await readJson<RereviewJob>(path);
-          if (queued?.status !== "pending") return;
+          const queued = await readJson<RereviewJob>(path).catch(error => {
+            if (!(error instanceof SyntaxError)) throw error;
+            ctx.ui.notify(`Ignoring malformed Slack re-review record for ${pr.url} at ${head}.`, "warning");
+            return undefined;
+          });
+          if (queued?.status !== "pending" || (release && queued.owner?.token !== scheduler)) return;
           const pending = await activeClaim(dir, head, join(dir, `${head}.claim.json`));
           if (pending.claim && (!pending.claim.prepared || pending.marker)) {
-            ctx.ui.notify(`Slack re-review for ${pr.url} at ${head} may already have started. Reconcile it without resending.`, "warning");
+            if (!release) ctx.ui.notify(`Slack re-review for ${pr.url} at ${head} may already have started. Reconcile it without resending.`, "warning");
+            return;
+          }
+          if (release) {
+            await replaceRereviewJob(path, { ...queued, owner: undefined });
             return;
           }
           const owner = schedulerOwner(ctx);
@@ -587,6 +595,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
   }
   pi.on("session_start", (_event, ctx) => recoverRereviews(ctx));
   pi.on("session_switch", (_event, ctx) => recoverRereviews(ctx));
+  pi.on("session_shutdown", (_event, ctx) => recoverRereviews(ctx, undefined, true));
 
   pi.on("tool_result", async (event, ctx) => {
     if (ctx.agent.kind !== "main" || !ctx.isProjectTrusted()) return;
@@ -644,15 +653,10 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           if ((await stat(`${dir}.merged`, { throwIfNoEntry: false })) ||
               await readJson<Receipt>(join(dir, `${head}.receipt.json`))) return false;
           await mkdir(dir, { recursive: true, mode: 0o700 });
-          try {
-            await writeFile(join(dir, `${head}.rereview.json`), JSON.stringify({ status: "pending", replyUrl, owner: schedulerOwner(ctx) }), {
-              flag: "wx", mode: 0o600,
-            });
-            return true;
-          } catch (error) {
-            if (error instanceof Error && "code" in error && error.code === "EEXIST") return false;
-            throw error;
-          }
+          const path = join(dir, `${head}.rereview.json`);
+          if (await stat(path, { throwIfNoEntry: false })) return false;
+          await replaceRereviewJob(path, { status: "pending", replyUrl, owner: schedulerOwner(ctx) });
+          return true;
         });
         if (queued) scheduleRereview(target, head, replyUrl);
         return;
