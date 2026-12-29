@@ -32,7 +32,11 @@ required.
 Activation changes workstation state and requires explicit approval. Evaluation and build checks
 do not activate a host.
 
-## Dock stack shortcuts
+## Dock pins and stack shortcuts
+
+Both hosts pin Tern, Ego Lite, Slack, and KakaoTalk in that order. Zed is available from
+the Development stack. The shared Dock entry expects the manually installed Ego Lite GUI
+at `/Applications/ego lite.app`; see [Ego Lite installation](nix-toolchain.md#ego-lite).
 
 Home Manager creates native Finder aliases in
 `~/Library/Application Support/DockStacks/{Development,Workspace}` after linking the
