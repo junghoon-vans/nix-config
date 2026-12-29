@@ -95,9 +95,7 @@ before committing or pushing:
    done
    ```
 
-   For Hermes/provider/delegation runtime changes, also build
-   `nix build --no-link --no-write-lock-file ".#darwinConfigurations.${host}.config.system.build.hermesRuntimeCheck"`
-   for both hosts. For APM deployment changes, run the isolated-HOME check used by CI:
+   For APM deployment changes, run the isolated-HOME check used by CI:
 
    ```sh
    apm_store="$(nix build --no-link --print-out-paths .#apm)"

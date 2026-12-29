@@ -1,12 +1,7 @@
 { ... }:
 
 {
-  imports = [
-    ../common.nix
-    ../../modules/hermes.nix
-  ];
-
-  workstation.hermes.enable = true;
+  imports = [ ../common.nix ];
 
   workstation.languages = {
     gno.enable = true;

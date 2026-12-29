@@ -146,5 +146,4 @@ Managed by: Home Manager.
 
 | Name | Description | Hosts | Declaration |
 | --- | --- | --- | --- |
-| `hermes-agent` | AI agent with advanced tool-calling capabilities | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`modules/hermes.nix`](../modules/hermes.nix) |
 | `mise` | Front-end to your dev env | `junghoonui-MacBookAir`, `junghoonui-MacBookPro` | [`hosts/common.nix`](../hosts/common.nix) |

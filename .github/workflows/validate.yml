@@ -44,9 +44,6 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r scripts/security/requirements.txt
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         if: steps.detect.outputs.profile == 'darwin'
-      - name: Test Hermes update logic
-        if: steps.detect.outputs.profile == 'darwin'
-        run: python3 -B -m unittest discover -s scripts/updates -p 'test_update_hermes.py'
       - name: Test update pull request helper
         if: steps.detect.outputs.profile == 'darwin'
         run: python3 -B -m unittest discover -s scripts/updates -p 'test_open_update_pr.py'
@@ -84,13 +81,13 @@ jobs:
       - name: Test OpenAI model support and update behavior
         run: |
           python3 -B -m unittest discover -s scripts/updates -p 'test_*model*.py'
-      - name: Collect pinned client support and public Codex discovery evidence
+      - name: Collect pinned OMP support and public Codex discovery evidence
         run: >-
           python3 -B scripts/updates/collect-model-support.py
           --root .
           --output "$RUNNER_TEMP/openai-model-support.json"
           --codex-discovery
-      - name: Check changed refs against pinned client support
+      - name: Check changed refs against pinned OMP support
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: >-
@@ -251,11 +248,6 @@ jobs:
           nix build --no-link --no-write-lock-file
           .#darwinConfigurations.junghoonui-MacBookAir.system
           .#darwinConfigurations.junghoonui-MacBookPro.system
-      - name: Run packaged Hermes integration tests (isolated profile, loopback ACP)
-        run: >-
-          nix build -L --no-link --no-write-lock-file
-          .#darwinConfigurations.junghoonui-MacBookAir.config.system.build.hermesRuntimeCheck
-          .#darwinConfigurations.junghoonui-MacBookPro.config.system.build.hermesRuntimeCheck
 
   validate:
     if: always()

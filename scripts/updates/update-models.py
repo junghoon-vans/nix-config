@@ -14,7 +14,7 @@ import yaml
 MAX_EVIDENCE_AGE = timedelta(hours=48)
 MAX_FUTURE_SKEW = timedelta(minutes=5)
 OPENAI_PROVIDER = "openai-codex"
-CLIENTS = {"omp", "hermes"}
+CLIENTS = {"omp"}
 UNSTABLE_SUFFIXES = {
     "alpha", "beta", "experimental", "exp", "latest", "premium", "preview", "unstable",
 }
@@ -24,7 +24,6 @@ MODEL_PATTERNS = (
 )
 TARGETS = {
     "omp": "home/.omp/agent/config.yml",
-    "hermes": "modules/hermes.nix",
 }
 
 
@@ -166,156 +165,6 @@ def _unique_object(pairs):
     return result
 
 
-def _skip_nix_string_or_comment(text, position):
-    if text.startswith("/*", position):
-        end = text.find("*/", position + 2)
-        if end < 0:
-            raise ValueError("unterminated Nix block comment")
-        return end + 2
-    if text[position] == "#":
-        end = text.find("\n", position)
-        return len(text) if end < 0 else end + 1
-    if text.startswith("''", position):
-        end = text.find("''", position + 2)
-        if end < 0:
-            raise ValueError("unterminated Nix indented string")
-        return end + 2
-    if text[position] == '"':
-        position += 1
-        while position < len(text):
-            if text[position] == "\\":
-                position += 2
-            elif text[position] == '"':
-                return position + 1
-            else:
-                position += 1
-        raise ValueError("unterminated Nix string")
-    return None
-
-
-def _matching_nix_delimiter(text, opening, open_char, close_char):
-    depth = 1
-    position = opening + 1
-    while position < len(text):
-        skipped = _skip_nix_string_or_comment(text, position)
-        if skipped is not None:
-            position = skipped
-            continue
-        if text[position] == open_char:
-            depth += 1
-        elif text[position] == close_char:
-            depth -= 1
-            if depth == 0:
-                return position
-        position += 1
-    raise ValueError(f"unclosed Nix {open_char}")
-
-
-def _nix_string_references(path, block, block_start, client, owner, require_qualified, location):
-    references = []
-    for match in re.finditer(r'\bmodel\s*=\s*"([^"\\]*)"\s*;', block):
-        value = match.group(1)
-        parts = _reference_parts(value, client, owner=owner, require_qualified=require_qualified)
-        if parts is None:
-            continue
-        model_id, prefix, suffix = parts
-        references.append(ModelReference(
-            path, location, block_start + match.start(1), block_start + match.end(1),
-            value, model_id, prefix, suffix, client, lambda replacement: replacement,
-        ))
-    return references
-
-
-def _explicit_hermes_model_owner(text):
-    generated = re.search(r'\bhermesConfig\s*=\s*yaml\.generate\s+"[^"]+"\s+\{', text)
-    if not generated:
-        return False
-    opening = text.find("{", generated.start(), generated.end())
-    end = _matching_nix_delimiter(text, opening, "{", "}")
-    body_start = opening + 1
-    body = text[body_start:end]
-    model = re.search(r"\bmodel\s*=\s*\{", body)
-    if not model:
-        return False
-    model_opening = body.find("{", model.start(), model.end())
-    model_end = _matching_nix_delimiter(body, model_opening, "{", "}")
-    model_body = body[model_opening + 1:model_end]
-    provider = re.search(r'\bprovider\s*=\s*"([^"\\]*)"\s*;', model_body)
-    default_cfg = re.search(r"\bdefault\s*=\s*cfg\.model\s*;", model_body)
-    return bool(provider and provider.group(1) == OPENAI_PROVIDER and default_cfg)
-
-
-def _collect_hermes_nix(path, text):
-    references = []
-    if _explicit_hermes_model_owner(text):
-        options = re.search(r"\boptions\.workstation\.hermes\s*=\s*\{", text)
-        if options:
-            opening = text.find("{", options.start(), options.end())
-            end = _matching_nix_delimiter(text, opening, "{", "}")
-            body_start = opening + 1
-            options_body = text[body_start:end]
-            model_option = re.search(r"\bmodel\s*=\s*lib\.mkOption\s*\{", options_body)
-            if model_option:
-                option_opening = options_body.find("{", model_option.start(), model_option.end())
-                option_end = _matching_nix_delimiter(options_body, option_opening, "{", "}")
-                option_body = options_body[option_opening + 1:option_end]
-                default = re.search(r'\bdefault\s*=\s*"([^"\\]*)"\s*;', option_body)
-                if default:
-                    value = default.group(1)
-                    parts = _reference_parts(value, "hermes", owner=OPENAI_PROVIDER)
-                    if parts is not None:
-                        model_id, prefix, suffix = parts
-                        start = body_start + option_opening + 1 + default.start(1)
-                        end = body_start + option_opening + 1 + default.end(1)
-                        references.append(ModelReference(
-                            path, ("hermes", "model.default"), start, end, value,
-                            model_id, prefix, suffix, "hermes", lambda replacement: replacement,
-                        ))
-
-    model_map = re.search(r"\bbackends\.model_map\s*=\s*\{", text)
-    if model_map:
-        map_opening = text.find("{", model_map.start(), model_map.end())
-        map_end = _matching_nix_delimiter(text, map_opening, "{", "}")
-        map_body_start = map_opening + 1
-        map_body = text[map_body_start:map_end]
-        options = re.search(r"\boptions\s*=\s*\[", map_body)
-        if options:
-            list_opening = map_body.find("[", options.start(), options.end())
-            list_end = _matching_nix_delimiter(map_body, list_opening, "[", "]")
-            position = list_opening + 1
-            option_index = 0
-            while position < list_end:
-                skipped = _skip_nix_string_or_comment(map_body, position)
-                if skipped is not None:
-                    position = skipped
-                    continue
-                if map_body[position] != "{":
-                    position += 1
-                    continue
-                block_end = _matching_nix_delimiter(map_body, position, "{", "}")
-                block = map_body[position + 1:block_end]
-                provider = re.search(r'\bprovider\s*=\s*"([^"\\]*)"\s*;', block)
-                name = re.search(r'\bname\s*=\s*"([^"\\]*)"\s*;', block)
-                identity = name.group(1) if name else str(option_index)
-                block_start = map_body_start + position + 1
-                if provider:
-                    provider_name = provider.group(1)
-                    if provider_name == OPENAI_PROVIDER:
-                        references.extend(_nix_string_references(
-                            path, block, block_start, "hermes", OPENAI_PROVIDER, False,
-                            ("delegation", identity, "model"),
-                        ))
-                    elif provider_name == "omp-acp":
-                        references.extend(_nix_string_references(
-                            path, block, block_start, "omp", "omp-acp", True,
-                            ("delegation", identity, "model"),
-                        ))
-                option_index += 1
-                position = block_end + 1
-    return references
-
-
-
 def _collect_references(root, text_overrides=None):
     paths = {name: root / relative for name, relative in TARGETS.items()}
     texts = {}
@@ -326,7 +175,6 @@ def _collect_references(root, text_overrides=None):
             texts[name] = path.read_text()
     references = []
     references.extend(_collect_omp_yaml(paths["omp"], texts["omp"]))
-    references.extend(_collect_hermes_nix(paths["hermes"], texts["hermes"]))
     return paths, texts, references
 
 
@@ -377,8 +225,8 @@ def validate_evidence(evidence, now=None):
         raise ValueError("model support evidence contains errors: " + "; ".join(global_errors))
 
     sources = evidence.get("sources")
-    if not isinstance(sources, list) or not sources:
-        raise ValueError("model support evidence has no sources")
+    if not isinstance(sources, list):
+        raise ValueError("model support evidence sources must be a list")
     normalized = []
     for source in sources:
         if not isinstance(source, dict):
@@ -401,14 +249,9 @@ def validate_evidence(evidence, now=None):
 def bind_pinned_sources(root, sources, test_only_fixtures=False):
     """Accept source records only when their identities match this checkout's pins."""
     pins = json.loads((root / "release-pins.json").read_text(), object_pairs_hook=_unique_object)
-    lock = json.loads((root / "flake.lock").read_text(), object_pairs_hook=_unique_object)
-    hermes = lock["nodes"]["hermes-agent"]["locked"]
     expected = {
         "omp": ("v" + pins["omp"]["version"], "can1357/oh-my-pi", "packages/catalog/src/models.json"),
-        "hermes": (hermes["rev"], "NousResearch/hermes-agent", "hermes_cli/codex_models.py"),
     }
-    if (hermes["type"], hermes["owner"], hermes["repo"]) != ("github", "NousResearch", "hermes-agent"):
-        raise ValueError("unsupported Hermes source pin")
     seen = set()
     for source in sources:
         client = source["client"]
@@ -419,23 +262,19 @@ def bind_pinned_sources(root, sources, test_only_fixtures=False):
         seen.add(client)
         if source["provider"] != OPENAI_PROVIDER or source["role"] != "support":
             raise ValueError("unsupported static catalog identity")
+        if client not in expected:
+            raise ValueError("unsupported static catalog identity")
         fixture = test_only_fixtures and source["kind"] == "nonproduction-fixture"
         if fixture:
             if not source["url"].startswith("file:"):
                 raise ValueError("fixture catalog requires a file URL")
             continue
-        if client not in expected:
-            raise ValueError("unsupported static catalog identity")
         pin, repo, path = expected[client]
         if source.get("pin_revision") != pin:
             raise ValueError(f"{client}: catalog does not match repository pin")
         revision = source["revision"]
-        allowed_kinds = {
-            "omp": {"static-catalog", "static-catalog+compat"},
-            "hermes": {"static-catalog", "static-catalog+codex-metadata"},
-        }[client]
+        allowed_kinds = {"static-catalog", "static-catalog+compat"}
         if (source["kind"] not in allowed_kinds or not re.fullmatch(r"[0-9a-f]{40}", revision)
-                or (client == "hermes" and revision != pin)
                 or source["url"] != f"https://raw.githubusercontent.com/{repo}/{revision}/{path}"):
             raise ValueError(f"{client}: invalid pinned catalog provenance")
         if source["kind"] == "static-catalog+compat":
@@ -450,15 +289,6 @@ def bind_pinned_sources(root, sources, test_only_fixtures=False):
                     or source.get("compat_url") != f"https://raw.githubusercontent.com/{repo}/{revision}/{compat_path}"
                     or set(catalog_models) | set(compatibility_models) != source["models"]):
                 raise ValueError(f"omp: invalid compatibility catalog provenance")
-        if source["kind"] == "static-catalog+codex-metadata":
-            catalog_models = source.get("catalog_models")
-            metadata_models = source.get("metadata_models")
-            for field, models in (("catalog_models", catalog_models), ("metadata_models", metadata_models)):
-                if not isinstance(models, list) or not models or any(not isinstance(model, str) or not model for model in models):
-                    raise ValueError(f"hermes: invalid {field} in Codex evidence")
-            if (source.get("metadata_url") != f"https://raw.githubusercontent.com/{repo}/{revision}/agent/model_metadata.py"
-                    or set(catalog_models) | set(metadata_models) != source["models"]):
-                raise ValueError("hermes: invalid Codex metadata provenance")
 
 
 def _sources_for(sources, client, role):
@@ -749,8 +579,6 @@ def _report(root, sources, errors, references, support, support_gaps, replacemen
                 f"; compatibility tier (static provider rules): {source['compat_url']} "
                 f"(pinned revision `{source['compat_revision']}`)"
             )
-        if source["client"] == "hermes" and source["kind"] == "static-catalog+codex-metadata":
-            details = f"; Codex OAuth metadata: {source['metadata_url']} (same pinned Hermes revision)"
         report.append(
             f"- STATIC `{source['client']}` {source['role']} ({source['kind']}): {source['url']} "
             f"(pinned revision `{source['revision']}`){details}{suffix}"
@@ -788,6 +616,9 @@ def update(root, evidence_path, body_file, check=False, base_ref=None, now=None,
     relevant_references = references
     if check and base_ref:
         relevant_references = _changed_references(root, references, base_references)
+    # A base comparison with no changed model references has nothing to validate.
+    if not sources and (not check or not base_ref or relevant_references):
+        raise ValueError("model support evidence has no sources")
     required_clients = {reference.client for reference in references}
     support, support_gaps = _support_sets(sources, source_errors, required_clients)
     discovery, discovery_gaps = _discovery_sets(sources, source_errors, required_clients)

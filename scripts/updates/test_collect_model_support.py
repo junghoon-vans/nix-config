@@ -104,49 +104,10 @@ on-api "other" { models "gpt-55-sol" { priority 0; } }
         with self.assertRaisesRegex(ValueError, "stable Codex release"):
             collector.codex_discovery.collect(payloads.__getitem__)
 
-    def test_hermes_literal_list_without_execution_or_synthesis(self):
-        source = '''raise RuntimeError("must not execute")
-OTHER_PROVIDER = ["gpt-99-terra"]
-DEFAULT_CODEX_MODELS: list[str] = ["gpt-6.1-terra", "gpt-6-sol"]
-_FORWARD_COMPAT_TEMPLATE_MODELS = [("gpt-99-sol", ("gpt-6-sol",))]
-# gpt-99-luna mentioned in a comment is not support.
-'''
-        self.assertEqual(collector.parse_hermes(source), ["gpt-6-sol", "gpt-6.1-terra"])
-
-    def test_hermes_missing_dynamic_duplicate_or_mutated_lists_fail_closed(self):
-        for source in (
-            'OTHER_PROVIDER = ["gpt-6-sol"]',
-            'DEFAULT_CODEX_MODELS = build_models()',
-            'DEFAULT_CODEX_MODELS = ["gpt-6-sol"]\nDEFAULT_CODEX_MODELS = ["gpt-7-sol"]',
-            'DEFAULT_CODEX_MODELS = ["gpt-6-sol", "gpt-6-sol"]',
-            'DEFAULT_CODEX_MODELS = ["gpt-6-sol"]\nDEFAULT_CODEX_MODELS.append("gpt-7-sol")',
-            'DEFAULT_CODEX_MODELS = ["gpt-6-sol"]\nDEFAULT_CODEX_MODELS[0] = "gpt-7-sol"',
-        ):
-            with self.subTest(source=source), self.assertRaises(ValueError):
-                collector.parse_hermes(source)
-
-    def test_hermes_codex_metadata_ignores_direct_api_and_rejects_ambiguous_rows(self):
-        source = '''
-OPENAI_CONTEXT = {"gpt-99-sol": 1_000_000}
-_CODEX_OAUTH_CONTEXT_FALLBACK: dict[str, int] = {"gpt-6.2-sol": 500_000}
-'''
-        self.assertEqual(collector.parse_hermes_codex_metadata(source), ["gpt-6.2-sol"])
-        for invalid in (
-            source.replace('"gpt-6.2-sol": 500_000', '**OPENAI_CONTEXT'),
-            source.replace("500_000", "False"),
-            source + '\n_CODEX_OAUTH_CONTEXT_FALLBACK["gpt-99-sol"] = 500_000',
-            source.replace("500_000", '500_000, "gpt-6.2-sol": 600_000'),
-        ):
-            with self.subTest(source=invalid), self.assertRaises(ValueError):
-                collector.parse_hermes_codex_metadata(invalid)
-
-    def test_fixture_cli_emits_nonproduction_evidence_and_missing_source_error(self):
+    def test_fixture_cli_emits_nonproduction_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "release-pins.json").write_text(json.dumps({"omp": {"version": "18.16.0"}}))
-            (root / "flake.lock").write_text(json.dumps({"nodes": {"hermes-agent": {"locked": {
-                "type": "github", "owner": "NousResearch", "repo": "hermes-agent", "rev": "a" * 40,
-            }}}}))
             fixture = root / "fixtures" / "omp" / collector.OMP_PATH
             fixture.parent.mkdir(parents=True)
             fixture.write_text(json.dumps(catalog()))
@@ -161,10 +122,9 @@ _CODEX_OAUTH_CONTEXT_FALLBACK: dict[str, int] = {"gpt-6.2-sol": 500_000}
             evidence = json.loads(output.read_text())
             self.assertEqual(evidence["schema_version"], 1)
             self.assertTrue(any(e.startswith("NONPRODUCTION:") for e in evidence["errors"]))
-            self.assertTrue(any(e.startswith("hermes:") for e in evidence["errors"]))
+            self.assertEqual(len(evidence["errors"]), 1)
             sources = {row["client"]: row for row in evidence["sources"]}
-            self.assertEqual(set(sources), {"omp", "hermes"})
-            self.assertTrue(sources["hermes"]["error"].startswith("hermes:"))
+            self.assertEqual(set(sources), {"omp"})
             omp = sources["omp"]
             self.assertEqual(omp["models"], ["gpt-6-sol", "gpt-6.1-terra", "gpt-6.2-sol"])
             self.assertEqual(omp["compatibility_models"], ["gpt-6.2-sol"])

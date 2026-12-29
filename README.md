@@ -5,7 +5,7 @@ My macOS workstation and personal AI agent harness, managed with Nix.
 - **Workstation:** Apple Silicon macOS, with apps, shell, editor, and development
   tools declared through nix-darwin and Home Manager.
 - **Agent harness:** Oh My Pi (OMP) role-based model routing, shared skills and MCP
-  integrations, Zed and Paseo entry points, and a launchd-managed Hermes Slack gateway.
+  integrations, and Zed and Paseo entry points.
 
 This is my personal setup, not a drop-in configuration for other machines. Review
 the host and user settings before activating; credentials and machine-local state

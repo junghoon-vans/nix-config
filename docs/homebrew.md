@@ -105,9 +105,6 @@ are required.
 Building and summary generation do not change the active executable or taps; activation
 requires separate approval. A tap-only update cannot fix an older active Homebrew parser.
 
-Hermes is managed by its upstream Nix `messaging` package, not Homebrew. See
-[Nix toolchain](nix-toolchain.md#hermes) for its pin, update procedure, and Slack verification.
-
 Homebrew versions are mutable local state. Move a version-sensitive runtime to a Nix language
 profile when every supported host must use the same version.
 
