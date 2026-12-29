@@ -2,10 +2,11 @@
 
 | Integration | Owner | Configuration | Runtime boundary |
 | --- | --- | --- | --- |
-| OMP MCP registry | Home Manager | `home/.omp/agent/mcp.json` | Seven servers: Atlassian, GitHub, Context7, Notion, gnomcp, UX/UI gates, Aside |
+| OMP MCP registry | Home Manager | `home/.omp/agent/mcp.json` | Atlassian, GitHub, Context7, Notion, gnomcp, and UX/UI gates |
 | gnomcp | Nix | `modules/mcp/gnomcp.nix` | Fixed local stdio server |
 | UX/UI gates | External npm runtime | `home/.omp/agent/mcp.json` | Version-pinned npm invocation |
-| Aside | Homebrew cask + Nix wrapper | `modules/aside.nix`, `home/.omp/agent/mcp.json` | OMP resolves the packaged Aside CLI wrapper |
+
+Browser work uses the [Ego Lite CLI](nix-toolchain.md#ego-lite), not an MCP browser server.
 
 Credentials and authentication state are always user-local. Do not add API keys, OAuth state, or
 machine-specific account files to this repository or the Nix store.

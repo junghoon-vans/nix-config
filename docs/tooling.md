@@ -27,7 +27,7 @@ authentication state, or machine-local overrides.
 | Agent skills and locked deployment | [APM](apm.md) | `apm.yml`, `apm.lock.yaml` |
 | Local and hosted model-context servers | [MCP integrations](mcp.md) | `modules/mcp/`, `home/.omp/agent/mcp.json` |
 | Gno language support | [Zed](zed.md) | `modules/home-manager.nix`, `home/.config/zed/` |
-| Browser-agent preferences | [Aside](aside.md) | `modules/aside.nix`, `scripts/aside/` |
+| Dock pins and stacks | [Dock pins and stack shortcuts](activation.md#dock-pins-and-stack-shortcuts) | `modules/darwin.nix`, `modules/home-manager.nix` |
 | Disk reports and cleanup boundaries | [Maintenance](maintenance.md) | `modules/maintenance.nix`, `scripts/maintenance/` |
 
 ## Common commands

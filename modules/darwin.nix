@@ -158,7 +158,8 @@ in
         launchanim = false;
         show-recents = false;
         persistent-apps = [
-          "/Applications/Zed.app"
+          "/Applications/Nix Apps/Tern.app"
+          "/Applications/ego lite.app"
           "/Applications/Slack.app"
           "/Applications/KakaoTalk.app"
         ];
