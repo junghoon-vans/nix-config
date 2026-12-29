@@ -9,6 +9,8 @@ import { setTimeout as delay } from "node:timers/promises";
 const prPattern = /^https:\/\/github\.com\/([\w][\w-]*\/[\w.-]+)\/pull\/([1-9]\d*)$/;
 const headPattern = /^[0-9a-f]{40}$/;
 const channelPattern = /^[CG][A-Z0-9]+$/;
+const teamPattern = /^T[A-Z0-9]+$/;
+const clientPathPattern = /^\/client\/(T[A-Z0-9]+)\/([CG][A-Z0-9]+)\/?$/;
 const timePattern = /^\d+\.\d{6}$/;
 const messageType = "nix-config.pr-workflow";
 const guidanceType = `${messageType}.creation-guidance`;
@@ -25,6 +27,7 @@ type Template = string | { file: string };
 type Route = {
   channel?: string;
   workspace?: string;
+  slackTeamId?: string;
   mcpServer?: string;
   egoFallback?: boolean;
   hideLinkPreviews?: boolean;
@@ -43,6 +46,27 @@ function pullRequest(url: string): PullRequest | undefined {
   if ([".", ".."].includes(slug.split("/")[1])) return;
   const repo = slug.toLowerCase();
   return { repo, number, url: `https://github.com/${repo}/pull/${number}` };
+}
+
+function ghCreateReceipt(output: string): PullRequest | undefined {
+  let pr: PullRequest | undefined;
+  let inHint = false;
+  for (const line of output.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    if (/^hint:(?: |$)/.test(line)) {
+      inHint = true;
+      continue;
+    }
+    const candidate = pullRequest(line.trim());
+    if (candidate) {
+      if (pr || line !== line.trim()) return;
+      pr = candidate;
+      inHint = false;
+    } else if (!inHint || !/^[ \t]/.test(line)) {
+      return;
+    }
+  }
+  return pr;
 }
 
 async function readJson<T>(path: string): Promise<T | undefined> {
@@ -106,11 +130,11 @@ function slackChannel(input: string): string | undefined {
   const url = URL.parse(input);
   if (!url || url.protocol !== "https:" || url.username || url.password || url.port) return;
   const match = url.hostname === "app.slack.com"
-    ? /^\/client\/[A-Z0-9]+\/([CG][A-Z0-9]+)\/?$/.exec(url.pathname)
+    ? clientPathPattern.exec(url.pathname)
     : /^[a-z0-9-]+\.slack\.com$/.test(url.hostname)
       ? /^\/archives\/([CG][A-Z0-9]+)(?:\/p\d+)?\/?$/.exec(url.pathname)
       : null;
-  return match?.[1];
+  return match?.[url.hostname === "app.slack.com" ? 2 : 1];
 }
 
 function slackWorkspace(input: string): string | undefined {
@@ -296,7 +320,9 @@ export default function prWorkflow(pi: ExtensionAPI): void {
         let fields = {
           mode: !org && previous === null ? "block" :
             inherited && !Object.keys(previous ?? {}).some(field => field !== "hideLinkPreviews") ? "inherit" : "custom",
-          channel: previous?.channel,
+          channel: previous?.slackTeamId && previous.channel
+            ? `https://app.slack.com/client/${previous.slackTeamId}/${previous.channel}`
+            : previous?.channel,
           workspace: previous?.workspace ?? "",
           mcpServer: previous?.mcpServer ?? "",
           egoMode: previous?.egoFallback === true ? "on" : previous?.egoFallback === false ? "off" : "inherit",
@@ -329,7 +355,7 @@ ${org ? "" : `<label>Routing <select name="mode">
 <option value="off"${fields.egoMode === "off" ? " selected" : ""}>Do not use Ego Lite</option>
 <option value="on"${fields.egoMode === "on" ? " selected" : ""}>Allow Ego Lite in the configured workspace</option>
 </select></label>
-<p>Ego Lite needs a workspace URL and will not replace a configured but disconnected or failed Slack MCP.</p>
+<p>Ego Lite needs a workspace URL and will not replace a configured but disconnected or failed Slack MCP. Paste a Slack web client channel link above to use it for opening shares.</p>
 <label>Link previews <select name="previewMode">
 ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " selected" : ""}>Follow organization setting</option>`}
 <option value="keep"${fields.previewMode === "keep" || (org && fields.previewMode === "inherit") ? " selected" : ""}>Keep Slack defaults</option>
@@ -370,6 +396,8 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             }
             const channelUrl = URL.parse(input);
             const linkedWorkspace = channelUrl?.pathname.startsWith("/archives/") ? slackWorkspace(channelUrl.origin) : undefined;
+            const slackTeamId = channelUrl?.hostname === "app.slack.com"
+              ? clientPathPattern.exec(channelUrl.pathname)?.[1] : undefined;
             const workspace = fields.workspace ? slackWorkspace(fields.workspace) : linkedWorkspace;
             const mcpServer = fields.mcpServer || undefined;
             const egoFallback = fields.egoMode === "inherit" ? undefined : fields.egoMode === "on";
@@ -393,7 +421,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               continue;
             }
             if (org && (previous?.channel !== channel || previous?.workspace !== workspace ||
-                (egoFallback && previous?.egoFallback !== true))) {
+                previous?.slackTeamId !== slackTeamId || (egoFallback && previous?.egoFallback !== true))) {
               const verified = await pi.exec("gh", ["api", `${ownerScope ? "users" : "orgs"}/${org}`, "--hostname", "github.com", "--jq", ".login"], {
                 cwd: ctx.cwd, timeout: 5000,
               });
@@ -404,7 +432,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               if (!(await ctx.ui.confirm(ownerScope ? "Enable an owner default?" : "Enable an organization default?",
                 `PRs from every repository under ${org} without an override or block can be shared to ${channel}${workspace ? ` in ${workspace}` : ""}.`))) return;
             }
-            next = { channel, workspace, mcpServer, egoFallback, hideLinkPreviews, templates, mentions: previous?.mentions,
+            next = { channel, workspace, slackTeamId, mcpServer, egoFallback, hideLinkPreviews, templates, mentions: previous?.mentions,
               shareMentions: previous?.shareMentions, rereviewMentions: previous?.rereviewMentions, jiraBaseUrl: previous?.jiraBaseUrl };
             notice = `Slack route saved for ${key} (${effectiveChannel}).`;
           }
@@ -431,6 +459,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
       if (typeof route !== "object" || Array.isArray(route) ||
           (route.channel !== undefined && (typeof route.channel !== "string" || !channelPattern.test(route.channel))) ||
           (route.workspace !== undefined && (typeof route.workspace !== "string" || !slackWorkspace(route.workspace))) ||
+          (route.slackTeamId !== undefined && (typeof route.slackTeamId !== "string" || !teamPattern.test(route.slackTeamId))) ||
           (route.mcpServer !== undefined && (typeof route.mcpServer !== "string" || !/^[\w][\w.-]*$/.test(route.mcpServer))) ||
           (route.egoFallback !== undefined && typeof route.egoFallback !== "boolean") ||
           (route.hideLinkPreviews !== undefined && typeof route.hideLinkPreviews !== "boolean")) return;
@@ -449,6 +478,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     const workspace = repo?.workspace ?? org?.workspace;
     return {
       channel, workspace: workspace && slackWorkspace(workspace), mcpServer: repo?.mcpServer ?? org?.mcpServer,
+      slackTeamId: repo?.slackTeamId ?? (workspace === org?.workspace ? org?.slackTeamId : undefined),
       egoFallback: repo?.egoFallback ?? org?.egoFallback,
       hideLinkPreviews: repo?.hideLinkPreviews ?? org?.hideLinkPreviews,
       shareMentions: repo?.shareMentions ?? repo?.mentions ?? org?.shareMentions ?? org?.mentions,
@@ -699,8 +729,8 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             if (lines.indexOf(heredoc[2]) === lines.length - 1) invocation = heredoc[1];
           }
           if (/[;&|<>()`$'"\r\n\\]/.test(invocation.replace(inertShellText, "arg"))) return;
-          // OMP may show CLI hints alongside stdout. Still require exactly one canonical receipt.
-          pr = pullRequest(text.text.split(/\r?\n/).filter(line => !/^hint:(?: |$)/.test(line)).join("\n").trim());
+          // gh may emit a multi-line hint alongside its single canonical receipt.
+          pr = ghCreateReceipt(text.text);
           if (!pr || !(await routeFor(pr))) return;
           // GitHub knows whether creation produced a draft, regardless of shell spelling.
           const view = await pi.exec("gh", ["pr", "view", pr.url, "--json", "url,isDraft,state"], {
@@ -894,7 +924,11 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               }
             }
           }
-          const browserUrl = transport === "ego" ? `${workspace}/archives/${channel}${threadTs ? `/p${threadTs.replace(".", "")}` : ""}` : undefined;
+          const browserUrl = transport !== "ego" ? undefined : threadTs
+            ? `${workspace}/archives/${channel}/p${threadTs.replace(".", "")}`
+            : route.slackTeamId
+              ? `https://app.slack.com/client/${route.slackTeamId}/${channel}`
+              : `${workspace}/archives/${channel}`;
           const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer, hideLinkPreviews: route.hideLinkPreviews ?? false };
           return result(JSON.stringify(details), details);
           });
