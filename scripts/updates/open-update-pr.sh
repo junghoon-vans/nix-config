@@ -2,14 +2,8 @@
 
 set -euo pipefail
 
-auto_merge=true
-if [[ "${1:-}" == --no-auto-merge ]]; then
-  auto_merge=false
-  shift
-fi
-
 if (( $# < 3 )); then
-  printf 'Usage: %s [--no-auto-merge] BRANCH BODY PATH...\n' "$0" >&2
+  printf 'Usage: %s BRANCH BODY PATH...\n' "$0" >&2
   exit 2
 fi
 
@@ -27,8 +21,8 @@ fi
 title="$(python3 -B "$(dirname "${BASH_SOURCE[0]}")/dependency_report.py" --title "${paths[@]}")"
 body="$(printf '%s' "$body" | python3 -B "$(dirname "${BASH_SOURCE[0]}")/dependency_report.py" "${paths[@]}")"
 
-# Task-branch dispatches validate updates without replacing production bot branches,
-# opening PRs from an unmerged base, or enabling their automatic merge.
+# Task-branch dispatches validate updates without replacing production bot branches
+# or opening PRs from an unmerged base.
 if [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${GITHUB_REF:-}" != refs/heads/main ]]; then
   printf 'Preview only for %s\n%s\n%s\n' "${GITHUB_REF:-unknown ref}" "$title" "$body"
   exit 0
@@ -60,11 +54,4 @@ if [ "$(gh pr list --head "$branch" --state open --json number --jq 'length')" -
   gh pr create --base main --head "$branch" --title "$title" --body "$body"
 else
   gh pr edit "$branch" --title "$title" --body "$body"
-fi
-
-if [[ "$auto_merge" == true ]]; then
-  python3 -B "$(dirname "${BASH_SOURCE[0]}")/enable-update-automerge.py" \
-    --number "$(gh pr view "$branch" --json number --jq '.number')" \
-    --branch "$branch" \
-    --head "$(git rev-parse HEAD)"
 fi

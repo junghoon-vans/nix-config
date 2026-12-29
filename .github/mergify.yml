@@ -1,0 +1,17 @@
+merge_protections_settings:
+  auto_merge_conditions:
+    - base = main
+    - '-draft'
+    - '-label = ci-repair/manual-review'
+    - '-head ~= ^automation/update-(openai-models|tern-plugins)\Z'
+    - '-files ~= ^(\.mergify\.ya?ml|\.mergify/config\.ya?ml|\.github/mergify\.ya?ml|home/\.omp/agent/mcp\.json)\Z'
+
+merge_protections:
+  - name: Nix config review and validation
+    if:
+      - base = main
+    success_conditions:
+      - 'approved-reviews-by = sha-137[bot]'
+      - '#changes-requested-reviews-by = 0'
+      - '#commits-behind = 0'
+      - check-success = validate

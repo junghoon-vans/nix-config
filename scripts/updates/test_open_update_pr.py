@@ -1,12 +1,9 @@
+import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-
-from test_enable_update_automerge import MOCK_GH as AUTOMERGE_GH, PR
-import copy
-import json
 
 
 HELPER = Path(__file__).resolve().with_name("open-update-pr.sh")
@@ -27,7 +24,7 @@ case "$1" in
   api)
     case "$2" in
       users/*) ;;
-      *) exec "$GH_AUTOMERGE_MOCK" "$@" ;;
+      *) exit 92 ;;
     esac
     if [ "${GH_FAIL_API:-0}" = 1 ]; then
       printf '%s\\n' 'simulated GitHub API failure' >&2
@@ -43,7 +40,6 @@ case "$1" in
           *) printf '%s\\n' "${GH_PR_COUNT:-0}" ;;
         esac
         ;;
-      view) printf '%s\\n' '7' ;;
       edit|create) ;;
       *) exit 91 ;;
     esac
@@ -73,16 +69,6 @@ class OpenUpdatePRTests(unittest.TestCase):
         gh.write_text(MOCK_GH)
         gh.chmod(0o755)
         self.gh_log = self.root / "gh.log"
-        self.automerge_gh = self.gh_bin / "automerge-gh"
-        self.automerge_gh.write_text(AUTOMERGE_GH)
-        self.automerge_gh.chmod(0o755)
-        self.automerge_fixture = self.root / "automerge.json"
-        pr = copy.deepcopy(PR)
-        pr["head"]["ref"] = BRANCH
-        self.automerge_fixture.write_text(json.dumps({
-            "pr": pr, "local_head": True,
-            "pages": [[{"filename": TARGET, "status": "modified"}]],
-        }))
 
         self.git(self.root, "init", "--bare", "--initial-branch=main", str(self.origin))
         self.git(self.root, "init", "--initial-branch=main", str(self.repo))
@@ -110,15 +96,12 @@ class OpenUpdatePRTests(unittest.TestCase):
         env = self.git_env.copy()
         env["PATH"] = str(self.gh_bin) + os.pathsep + env["PATH"]
         env["GH_TEST_LOG"] = str(self.gh_log)
-        env["GH_AUTOMERGE_MOCK"] = str(self.automerge_gh)
-        env["GH_AUTOMERGE_FIXTURE"] = str(self.automerge_fixture)
-        env["GH_MUTATION_LOG"] = str(self.root / "mutations.jsonl")
         env.update(overrides)
         return env
 
-    def run_helper(self, env, *args):
+    def run_helper(self, env):
         return subprocess.run(
-            ["bash", str(HELPER), *args, BRANCH, "automated update", TARGET],
+            ["bash", str(HELPER), BRANCH, "automated update", TARGET],
             cwd=self.repo, env=env, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
@@ -156,15 +139,6 @@ class OpenUpdatePRTests(unittest.TestCase):
         self.assertIn("--title chore(deps): update omp --body", calls)
         self.assertNotIn("| bun |", calls)
         self.assertEqual(self.git(self.repo, "log", "-1", "--format=%s"), "chore(deps): update omp")
-
-    def test_manual_review_pr_opens_without_enabling_automerge(self):
-        (self.repo / TARGET).write_text(release_source("new"))
-        env = self.helper_env(GH_APP_SLUG="dependency-updates")
-        result = self.run_helper(env, "--no-auto-merge")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("pr create --base main", self.gh_log.read_text())
-        self.assertFalse(Path(env["GH_MUTATION_LOG"]).exists())
 
     def test_invalid_metadata_stops_before_github_branch_or_push(self):
         (self.repo / TARGET).write_text("not json")
@@ -295,7 +269,6 @@ class OpenUpdatePRTests(unittest.TestCase):
         )
         self.assertNotIn("pr edit", self.gh_log.read_text())
         self.assertNotIn("pr create", self.gh_log.read_text())
-        self.assertFalse((self.root / "mutations.jsonl").exists())
 
     def test_unreadable_hold_status_never_publishes_update(self):
         (self.repo / TARGET).write_text(release_source("new-upstream"))
