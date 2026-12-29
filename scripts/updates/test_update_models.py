@@ -128,12 +128,20 @@ class ModelSelectionTests(unittest.TestCase):
             self.run_update()
 
     def test_offline_collector_to_updater_cli_requires_explicit_test_mode(self):
-        compact = {"version": 1, "keys": [], "booleanShapes": [[]], "nodes": [[0, [], 0, []]], "providers": [["openai-codex", [0], [[model, [0]] for model in self.models]]]}
+        compact = {"version": 1, "keys": [], "booleanShapes": [[]], "nodes": [[0, [], 0, []]], "providers": [["openai-codex", [0], [[model, [0]] for model in self.models if model != "gpt-6.10-terra"]]]}
         self.write(
             "fixtures/omp/packages/catalog/src/compat/rules/providers/openai-codex.kdl",
-            'provider "openai-codex" { models "gpt-6.10-terra" {} }\n',
+            # The pinned OMP rules wrap voice-fallback-ids inside a models selector.
+            r'''provider "openai-codex" {
+    models "gpt-6.10-terra" {
+        voice-fallback-ids "bubbie" "aube" \
+            "himari" "rindo"
+    }
+}
+''',
         )
         self.write("fixtures/omp/packages/catalog/src/models.json", json.dumps(compact))
+        self.commit_fixture_base()
         collect = subprocess.run([sys.executable, "-B", str(SCRIPTS / "collect-model-support.py"), "--root", str(self.root), "--fixture-dir", str(self.root / "fixtures"), "--output", str(self.evidence)], capture_output=True, text=True, timeout=10)
         self.assertEqual(collect.returncode, 0, collect.stderr)
         command = [sys.executable, "-B", str(SCRIPTS / "update-models.py"), "--root", str(self.root), "--evidence", str(self.evidence), "--body-file", str(self.body)]
@@ -146,6 +154,16 @@ class ModelSelectionTests(unittest.TestCase):
         self.assertEqual((self.root / "release-pins.json").read_text(), self.before["release-pins.json"])
         self.assertIn("gpt-6.10-terra", self.body.read_text())
         self.assertIn("NOT VERIFIED", self.body.read_text())
+
+        check = command + ["--test-only-fixtures", "--check", "--base-ref", "HEAD"]
+        validated = subprocess.run(check, capture_output=True, text=True, timeout=10)
+        self.assertEqual(validated.returncode, 0, validated.stderr)
+        path = "home/.omp/agent/config.yml"
+        unsupported = (self.root / path).read_text().replace("openai-codex/gpt-6.10-terra", "openai-codex/gpt-99-terra")
+        self.write(path, unsupported)
+        rejected = subprocess.run(check, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("changed configured model IDs lack exact static support: gpt-99-terra", rejected.stderr)
 
     def commit_fixture_base(self):
         for args in (

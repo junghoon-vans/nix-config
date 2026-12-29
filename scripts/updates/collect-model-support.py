@@ -125,7 +125,7 @@ def parse_omp_compat(text):
     Unknown lexical syntax fails closed instead of falling back to ID scanning.
     """
     token = re.compile(
-        r'(?P<space>[ \t\r]+)|(?P<comment>//[^\n]*)|'
+        r'(?P<space>[ \t\r]+)|(?P<continuation>\\[ \t]*\r?\n)|(?P<comment>//[^\n]*)|'
         r'(?P<block>/\*.*?\*/)|(?P<string>"(?:[^"\\]|\\.)*")|'
         r'(?P<symbol>[{};=\n])|(?P<bare>[A-Za-z0-9_#.+<>!*-][A-Za-z0-9_#.+<>!*/:-]*)',
         re.DOTALL,
@@ -138,7 +138,7 @@ def parse_omp_compat(text):
             raise ValueError("unsupported OMP compatibility rule syntax")
         position = match.end()
         kind, value = match.lastgroup, match.group()
-        if kind in {"space", "comment", "block"}:
+        if kind in {"space", "continuation", "comment", "block"}:
             if kind == "block" and "/*" in value[2:-2]:
                 raise ValueError("nested KDL comments are unsupported")
             continue
