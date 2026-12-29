@@ -77,6 +77,7 @@ on-api "other" { models "gpt-55-sol" { priority 0; } }
             'provider "openai-codex" { models "gpt-6.2-sol" }',
             'provider "openai-codex" { models "gpt-6.2-sol" {',
             'provider "openai-codex" { models "openai/gpt-6.2-sol" {} }',
+            r'provider "openai-codex" { models "gpt-6.2-sol" \ {} }',
             'provider "openai-codex" { dynamic-models-authoritative "true"; }',
             'provider "openai-codex" { dynamic-models-authoritative #true; dynamic-models-authoritative #false; }',
         ):
