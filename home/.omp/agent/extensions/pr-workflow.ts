@@ -28,6 +28,7 @@ type Route = {
   channel?: string;
   workspace?: string;
   slackTeamId?: string;
+  slackTeamWorkspace?: string;
   mcpServer?: string;
   egoFallback?: boolean;
   hideLinkPreviews?: boolean;
@@ -314,13 +315,15 @@ export default function prWorkflow(pi: ExtensionAPI): void {
         const routes = await readRoutes(configFile);
         const previous = routes[key];
         const inherited = org ? undefined : routes[orgKey];
+        const previousWorkspace = previous?.workspace ?? inherited?.workspace;
+        const previousTeamWorkspace = previous?.slackTeamWorkspace ?? previous?.workspace;
         const escapeHtml = (value: unknown) => typeof value === "string"
           ? value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
           : "";
         let fields = {
           mode: !org && previous === null ? "block" :
             inherited && !Object.keys(previous ?? {}).some(field => field !== "hideLinkPreviews") ? "inherit" : "custom",
-          channel: previous?.slackTeamId && previous.channel
+          channel: previous?.slackTeamId && previous.channel && previousWorkspace === previousTeamWorkspace
             ? `https://app.slack.com/client/${previous.slackTeamId}/${previous.channel}`
             : previous?.channel,
           workspace: previous?.workspace ?? "",
@@ -396,9 +399,14 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             }
             const channelUrl = URL.parse(input);
             const linkedWorkspace = channelUrl?.pathname.startsWith("/archives/") ? slackWorkspace(channelUrl.origin) : undefined;
-            const slackTeamId = channelUrl?.hostname === "app.slack.com"
+            const linkedTeamId = channelUrl?.hostname === "app.slack.com"
               ? clientPathPattern.exec(channelUrl.pathname)?.[1] : undefined;
             const workspace = fields.workspace ? slackWorkspace(fields.workspace) : linkedWorkspace;
+            const effectiveWorkspace = workspace ?? inherited?.workspace;
+            const reusedClient = linkedTeamId === previous?.slackTeamId && channel === previous?.channel;
+            const slackTeamId = effectiveWorkspace && (!reusedClient || effectiveWorkspace === previousTeamWorkspace)
+              ? linkedTeamId : undefined;
+            const slackTeamWorkspace = slackTeamId ? effectiveWorkspace : undefined;
             const mcpServer = fields.mcpServer || undefined;
             const egoFallback = fields.egoMode === "inherit" ? undefined : fields.egoMode === "on";
             if ((fields.workspace && !workspace) || (workspace && linkedWorkspace && workspace !== linkedWorkspace) ||
@@ -432,7 +440,8 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               if (!(await ctx.ui.confirm(ownerScope ? "Enable an owner default?" : "Enable an organization default?",
                 `PRs from every repository under ${org} without an override or block can be shared to ${channel}${workspace ? ` in ${workspace}` : ""}.`))) return;
             }
-            next = { channel, workspace, slackTeamId, mcpServer, egoFallback, hideLinkPreviews, templates, mentions: previous?.mentions,
+            next = { channel, workspace, slackTeamId, slackTeamWorkspace, mcpServer, egoFallback,
+              hideLinkPreviews, templates, mentions: previous?.mentions,
               shareMentions: previous?.shareMentions, rereviewMentions: previous?.rereviewMentions, jiraBaseUrl: previous?.jiraBaseUrl };
             notice = `Slack route saved for ${key} (${effectiveChannel}).`;
           }
@@ -460,6 +469,8 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           (route.channel !== undefined && (typeof route.channel !== "string" || !channelPattern.test(route.channel))) ||
           (route.workspace !== undefined && (typeof route.workspace !== "string" || !slackWorkspace(route.workspace))) ||
           (route.slackTeamId !== undefined && (typeof route.slackTeamId !== "string" || !teamPattern.test(route.slackTeamId))) ||
+          (route.slackTeamWorkspace !== undefined &&
+            (typeof route.slackTeamWorkspace !== "string" || !slackWorkspace(route.slackTeamWorkspace))) ||
           (route.mcpServer !== undefined && (typeof route.mcpServer !== "string" || !/^[\w][\w.-]*$/.test(route.mcpServer))) ||
           (route.egoFallback !== undefined && typeof route.egoFallback !== "boolean") ||
           (route.hideLinkPreviews !== undefined && typeof route.hideLinkPreviews !== "boolean")) return;
@@ -476,9 +487,11 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
     const channel = repo?.channel ?? org?.channel;
     if (!channel) return;
     const workspace = repo?.workspace ?? org?.workspace;
+    const teamRoute = repo?.slackTeamId ? repo : org;
+    const teamWorkspace = teamRoute?.slackTeamWorkspace ?? teamRoute?.workspace;
     return {
       channel, workspace: workspace && slackWorkspace(workspace), mcpServer: repo?.mcpServer ?? org?.mcpServer,
-      slackTeamId: repo?.slackTeamId ?? (workspace === org?.workspace ? org?.slackTeamId : undefined),
+      slackTeamId: workspace && workspace === teamWorkspace ? teamRoute?.slackTeamId : undefined,
       egoFallback: repo?.egoFallback ?? org?.egoFallback,
       hideLinkPreviews: repo?.hideLinkPreviews ?? org?.hideLinkPreviews,
       shareMentions: repo?.shareMentions ?? repo?.mentions ?? org?.shareMentions ?? org?.mentions,

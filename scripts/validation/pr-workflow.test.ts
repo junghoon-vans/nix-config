@@ -614,9 +614,7 @@ test("setup detects the repository, validates a pasted Slack link, and saves to 
   expect(forms[1]).toContain("Review &amp; discuss:");
   expect(notices).toEqual([`Slack route saved for example/repo (${channel}).`]);
   const stored = JSON.parse(await readFile(join(scratch, "omp-pr-workflow", "routes.json"), "utf8"));
-  expect(stored).toEqual({
-    "example/repo": { channel, slackTeamId: "T0123", templates: { share: "Review & discuss: {{pr_url}}" } },
-  });
+  expect(stored).toEqual({ "example/repo": { channel, templates: { share: "Review & discuss: {{pr_url}}" } } });
   expect((await omp.run("share")).details?.message).toBe(`Review & discuss: ${prUrl}`);
 });
 
@@ -843,6 +841,43 @@ test("retains the team in a configured Slack web link without inheriting it acro
   await writeFile(path, JSON.stringify(config));
   expect((await omp.run("share", { prUrl: otherPr, transport: "ego" })).details).toMatchObject({
     workspace, channel, browserUrl,
+  });
+});
+
+test("a repository web link cannot outlive its workspace binding", async () => {
+  const path = process.env[configKey]!;
+  const workspace = "https://company.slack.com";
+  const otherWorkspace = "https://other.slack.com";
+  const browserUrl = `https://app.slack.com/client/T0123456789/${channel}`;
+  const omp = session();
+  await writeFile(path, JSON.stringify({ "example/*": { channel, workspace, egoFallback: true } }));
+  const save = (fields: Record<string, string>) => omp.setup({
+    formDialog: async () => ({ data: { mode: "custom", channel: browserUrl, ...fields } }),
+    confirm: async () => true,
+    notify: () => {},
+  }, "example/repo");
+  await save({});
+  await omp.registry("No MCP servers\n");
+  expect((await omp.run("share", { transport: "ego" })).details).toMatchObject({
+    workspace, browserUrl,
+  });
+
+  const config = JSON.parse(await readFile(path, "utf8"));
+  config["example/*"].workspace = otherWorkspace;
+  await writeFile(path, JSON.stringify(config));
+  const otherPr = prUrl.replace("/7", "/8");
+  omp.remote.url = otherPr;
+  expect((await omp.run("share", { prUrl: otherPr, transport: "ego" })).details).toMatchObject({
+    workspace: otherWorkspace, browserUrl: `${otherWorkspace}/archives/${channel}`,
+  });
+
+  config["example/*"].workspace = workspace;
+  await writeFile(path, JSON.stringify(config));
+  await save({ workspace: otherWorkspace });
+  const thirdPr = prUrl.replace("/7", "/9");
+  omp.remote.url = thirdPr;
+  expect((await omp.run("share", { prUrl: thirdPr, transport: "ego" })).details).toMatchObject({
+    workspace: otherWorkspace, browserUrl: `${otherWorkspace}/archives/${channel}`,
   });
 });
 
