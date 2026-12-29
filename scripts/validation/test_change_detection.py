@@ -20,6 +20,11 @@ class ConfigurationChangeDetection(unittest.TestCase):
             (["skills/local/SKILL.md"], "apm"),
             (["apm.yml", "apm.lock.yaml", "docs/skills.md"], "apm"),
             (["README.md", "docs/activation.md"], "static"),
+            ([".github/mergify.yml", "renovate.json"], "static"),
+            ([".github/workflows/update-dependencies.yml", "scripts/updates/open-update-pr.sh",
+              "scripts/updates/test_open_update_pr.py", "scripts/updates/test_model_workflow.py"], "static"),
+            ([".github/mergify.yml", "flake.lock"], "darwin"),
+            ([".github/workflows/update-dependencies.yml", "modules/languages/gno.nix"], "darwin"),
             (["docs/apps.md"], "darwin"),
             (["docs/skills.md", "README.md"], "darwin"),
             (["skills/local/SKILL.md", "modules/languages/gno.nix"], "darwin"),
@@ -38,6 +43,9 @@ class ConfigurationChangeDetection(unittest.TestCase):
 
     def test_deleted_skill_qualifies(self):
         self.check_paths(["skills/local/SKILL.md"], "apm", delete=True)
+
+    def test_removed_merge_policy_qualifies_for_static_validation(self):
+        self.check_paths([".github/mergify.yml"], "static", delete=True)
 
     def test_deleted_configuration_does_not_qualify(self):
         self.check_paths(["modules/languages/gno.nix"], "darwin", delete=True)

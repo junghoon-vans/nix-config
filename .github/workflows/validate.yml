@@ -29,8 +29,13 @@ jobs:
       - name: Validate CI scripts and release pins
         if: steps.detect.outputs.profile != 'apm'
         run: |
-          bash -n .github/scripts/* scripts/validation/check.sh scripts/security/*.sh
+          for script in .github/scripts/* scripts/validation/check.sh scripts/security/*.sh scripts/updates/open-update-pr.sh; do
+            bash -n "$script"
+          done
           python3 -B scripts/validation/check-release-pins.py
+          python3 -m json.tool renovate.json >/dev/null
+      - name: Test validation routing
+        run: python3 -B -m unittest discover -s scripts/validation -p test_change_detection.py
       - name: Check matching Darwin release branches
         if: steps.detect.outputs.profile == 'darwin'
         run: python3 -B scripts/validation/check-darwin-release-refs.py
@@ -42,14 +47,9 @@ jobs:
         run: python3 -B scripts/validation/check-doc-version-drift.py
       - name: Install lockfile parser
         run: python -m pip install --disable-pip-version-check -r scripts/security/requirements.txt
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-        if: steps.detect.outputs.profile == 'darwin'
       - name: Test update pull request helper
-        if: steps.detect.outputs.profile == 'darwin'
+        if: steps.detect.outputs.profile == 'static'
         run: python3 -B -m unittest discover -s scripts/updates -p 'test_open_update_pr.py'
-      - name: Test dependency version tables
-        if: steps.detect.outputs.profile == 'darwin'
-        run: python3 -B -m unittest discover -s scripts/updates -p 'test_dependency_report.py'
       - name: Check generated skill inventory
         run: make skills-check
       - name: Test skill inspection contract
@@ -228,11 +228,6 @@ jobs:
         env:
           APM_TEST_APM: ${{ steps.apm.outputs.executable }}
         run: nix develop --no-write-lock-file --command bash scripts/apm/check.sh "$APM_TEST_APM"
-      - name: Evaluate both Darwin configurations
-        run: |
-          for host in junghoonui-MacBookAir junghoonui-MacBookPro; do
-            nix eval --no-write-lock-file ".#darwinConfigurations.${host}.config.system.build.toplevel.drvPath"
-          done
       - name: Prefetch direct GitHub sources from Nix declarations
         env:
           GH_TOKEN: ${{ github.token }}

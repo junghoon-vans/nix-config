@@ -20,7 +20,10 @@ while IFS= read -r -d '' path; do
   case "$path" in
     apm.yml|apm.lock.yaml|docs/skills.md|skills/*) path_profile=apm ;;
     docs/apps.md) path_profile=darwin ;; # Generated from evaluated Darwin packages.
-    README.md|docs/*.md) path_profile=static ;;
+    README.md|docs/*.md|.github/mergify.yml|renovate.json|\
+    .github/workflows/update-dependencies.yml|\
+    scripts/updates/open-update-pr.sh|scripts/updates/test_open_update_pr.py|\
+    scripts/updates/test_model_workflow.py) path_profile=static ;;
     *) path_profile=darwin ;;
   esac
   if [ -z "$profile" ]; then
