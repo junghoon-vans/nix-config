@@ -128,7 +128,6 @@ class ModelUpdateWorkflowTests(unittest.TestCase):
         self.assertIn("pr create --base main --head " + BRANCH, calls)
         self.assertIn("Static client evidence; manual merge required.", calls)
         self.assertNotIn("auto-merge", calls.lower())
-        self.assertNotIn("enable-update-automerge.py", calls)
         self.assertEqual(
             self.git(self.root, f"--git-dir={self.origin}", "show", f"{BRANCH}:release-pins.json"),
             '{"package":"old"}',

@@ -159,7 +159,7 @@ jobs:
         run: |
           scripts/updates/open-update-pr.sh \
             automation/update-gno \
-            "Automated latest stable GitHub release update for Gno and gnopls. Pins release commits and recalculates source and Go dependency hashes. Builds and smoke-checks gno, gnokey, and gnopls against the shared GNOROOT before opening this PR. Normal PR validation evaluates and builds both Darwin hosts. Trusted CI updates request SQUASH auto-merge after required validation. Activation remains manual." \
+            "Automated latest stable GitHub release update for Gno and gnopls. Pins release commits and recalculates source and Go dependency hashes. Builds and smoke-checks gno, gnokey, and gnopls against the shared GNOROOT before opening this PR. Normal PR validation evaluates and builds both Darwin hosts. Workstation activation remains manual." \
             modules/languages/gno.nix
 
   tagged-skills:
@@ -235,7 +235,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         run: |
-          scripts/updates/open-update-pr.sh --no-auto-merge \
+          scripts/updates/open-update-pr.sh \
             automation/update-tern-plugins \
             "Updates GitHub-backed Tern plugins to stable releases that descend from the current pins. Verifies unpacked Nix hashes and checks plugin manifests without executing plugin code. Local plugins are unchanged. Review and workstation activation remain manual." \
             modules/tern-plugins.json
