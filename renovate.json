@@ -8,5 +8,26 @@
     "lockFileMaintenance": {
       "enabled": true
     }
-  }
+  },
+  "customManagers": [
+    {
+      "description": "Update exact stable npm pins in enabled OMP MCP servers",
+      "customType": "jsonata",
+      "fileFormat": "json",
+      "managerFilePatterns": ["/^home\\/\\.omp\\/agent\\/mcp\\.json$/"],
+      "matchStrings": [
+        "$each(mcpServers, function($server) { ($args := $server.args; $offset := $args[0] in ['-y', '--yes'] ? 1 : 0; $spec := $args[$offset]; $arity := $count($args) - $offset; $packageFlag := $type($spec) = 'string' and $substring($spec, 0, 10) = '--package='; $binary := $args[$offset + 1]; $direct := $arity = 1 and $not($packageFlag); $explicit := $arity = 2 and $packageFlag and $type($binary) = 'string' and $contains($binary, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/); $server.command = 'npx' and ($not($exists($server.disabled)) or $server.disabled = false) and $type($args) = 'array' and $type($spec) = 'string' and ($direct or $explicit) ? ($pin := $packageFlag ? $substring($spec, 10) : $spec; $match := $match($pin, /^((?:@[a-z0-9][a-z0-9._-]*\\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*))$/); $match ? {'depName': $match.groups[0], 'currentValue': $match.groups[1]}) ) })"
+      ],
+      "datasourceTemplate": "npm",
+      "versioningTemplate": "npm"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchManagers": ["custom.jsonata"],
+      "matchFileNames": ["home/.omp/agent/mcp.json"],
+      "allowedVersions": "/^[0-9]+\\.[0-9]+\\.[0-9]+$/",
+      "automerge": false
+    }
+  ]
 }
