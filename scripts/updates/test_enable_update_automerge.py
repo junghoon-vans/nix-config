@@ -101,13 +101,13 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
             "pages": [[{"filename": "release-pins.json", "status": "modified"}]],
         }
 
-    def run_helper(self, branch=None, head=HEAD, source="updater"):
+    def run_helper(self, branch=None, head=HEAD):
         self.fixture_path.write_text(json.dumps(self.fixture))
         env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
                    GH_AUTOMERGE_FIXTURE=str(self.fixture_path), GH_MUTATION_LOG=str(self.log))
         return subprocess.run(
             ["python3", "-B", str(HELPER), "--number", "7", "--branch",
-             branch or self.fixture["pr"]["head"]["ref"], "--head", head, "--source", source],
+             branch or self.fixture["pr"]["head"]["ref"], "--head", head],
             env=env, text=True, capture_output=True,
         )
 
@@ -125,7 +125,6 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
             "omp": ["release-pins.json"],
             "gno": ["modules/languages/gno.nix"],
             "apm-skills": ["apm.yml", "apm.lock.yaml", "docs/skills.md"],
-            "npm-mcps": ["home/.omp/agent/mcp.json"],
         }
         for updater, paths in cases.items():
             with self.subTest(updater=updater):
@@ -207,15 +206,12 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
         self.fixture["head_race"] = True
         self.assert_refused()
 
-    def test_manual_review_hold_refuses_both_sources_even_if_already_enabled(self):
-        for source in ("updater", "dependabot"):
-            for existing in (None, {"merge_method": "squash"}):
-                with self.subTest(source=source, existing=existing):
-                    if source == "dependabot":
-                        self.dependabot_fixture()
-                    self.fixture["pr"]["labels"] = [{"name": "ci-repair/manual-review"}]
-                    self.fixture["pr"]["auto_merge"] = existing
-                    self.assert_refused(source=source)
+    def test_manual_review_hold_refuses_even_if_already_enabled(self):
+        for existing in (None, {"merge_method": "squash"}):
+            with self.subTest(existing=existing):
+                self.fixture["pr"]["labels"] = [{"name": "ci-repair/manual-review"}]
+                self.fixture["pr"]["auto_merge"] = existing
+                self.assert_refused()
 
     def test_hold_appearing_during_schema_lookup_refuses_enable(self):
         self.fixture["hold_after_read"] = 3
@@ -265,95 +261,11 @@ class EnableUpdateAutomergeTests(unittest.TestCase):
                 self.log.unlink()
                 del self.fixture[flag]
 
-    def dependabot_fixture(self, ecosystem="nix"):
-        self.fixture["pr"]["user"] = {
-            "login": "dependabot[bot]", "id": 49699333, "type": "Bot",
-        }
-        if ecosystem == "nix":
-            branch = "dependabot/nix/flake-inputs-9d3459cedb"
-            paths = ["flake.nix", "flake.lock"]
-        else:
-            branch = "dependabot/github_actions/github-actions-d87422eef0"
-            paths = [".github/workflows/mcp-security.yml",
-                     ".github/workflows/update-dependencies.yml",
-                     ".github/workflows/update-models.yml",
-                     ".github/workflows/validate.yml",
-                     ".github/workflows/dependabot-automerge.yml"]
+    def test_retired_mcp_branch_cannot_enable_squash(self):
+        branch = "automation/update-npm-mcps"
         self.fixture["pr"]["head"]["ref"] = branch
-        self.fixture["pr"]["changed_files"] = len(paths)
-        self.fixture["pages"] = [[{"filename": path, "status": "modified"}] for path in paths]
-
-    def test_dependabot_grouped_nix_and_actions_updates_enable(self):
-        for ecosystem in ("nix", "github_actions"):
-            with self.subTest(ecosystem=ecosystem):
-                self.dependabot_fixture(ecosystem)
-                result = self.run_helper(source="dependabot")
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("Enabled SQUASH auto-merge", result.stdout)
-                self.log.unlink()
-
-    def test_dependabot_rejects_spoofed_identity_and_untrusted_metadata(self):
-        changes = [
-            ("user", "id", 1), ("user", "login", "human"),
-            ("user", "type", "User"),
-            ("head", "repo", {"full_name": "attacker/nix-config"}),
-            ("base", "ref", "other"), ("head", "sha", "b" * 40),
-        ]
-        for section, key, value in changes:
-            with self.subTest(section=section, key=key):
-                self.dependabot_fixture()
-                self.fixture["pr"][section][key] = value
-                self.assert_refused(source="dependabot")
-                self.fixture["pr"] = copy.deepcopy(PR)
-        for key, value in (("draft", True), ("state", "closed"), ("merged", True)):
-            with self.subTest(key=key):
-                self.dependabot_fixture()
-                self.fixture["pr"][key] = value
-                self.assert_refused(source="dependabot")
-                self.fixture["pr"] = copy.deepcopy(PR)
-
-    def test_dependabot_requires_matching_ecosystem_branch_paths_and_complete_modifications(self):
-        for ecosystem, path in (
-            ("nix", ".github/workflows/validate.yml"),
-            ("github_actions", "flake.lock"),
-            ("github_actions", ".github/workflows/attacker.yml"),
-            ("github_actions", ".github/dependabot.yml"),
-            ("nix", "scripts/updates/enable-update-automerge.py"),
-        ):
-            with self.subTest(ecosystem=ecosystem, path=path):
-                self.dependabot_fixture(ecosystem)
-                self.fixture["pages"][0][0]["filename"] = path
-                self.assert_refused(source="dependabot")
-        for status in ("added", "removed", "renamed"):
-            with self.subTest(status=status):
-                self.dependabot_fixture()
-                self.fixture["pages"][0][0]["status"] = status
-                self.assert_refused(source="dependabot")
-        self.dependabot_fixture()
-        self.fixture["pages"].pop()
-        self.assert_refused(source="dependabot")
-        self.dependabot_fixture()
-        self.assert_refused(source="dependabot", branch="dependabot/nix/flake-inputs-bad")
-        self.assert_refused(source="dependabot", branch="dependabot/npm/x")
-        self.assert_refused()  # Dependabot cannot enter the CI updater trust domain.
-        self.fixture["pr"] = copy.deepcopy(PR)
-        self.assert_refused(source="dependabot")  # Nor can the CI App enter Dependabot's.
-
-    def test_dependabot_mixed_flake_lock_and_release_pins_never_mutates(self):
-        self.dependabot_fixture()
-        self.fixture["pr"]["changed_files"] = 2
-        self.fixture["pages"] = [[
-            {"filename": "flake.lock", "status": "modified"},
-            {"filename": "release-pins.json", "status": "modified"},
-        ]]
-
-        self.assert_refused(source="dependabot")
-
-
-    def test_dependabot_head_race_never_mutates(self):
-        self.dependabot_fixture()
-        self.fixture["head_race"] = True
-        self.assert_refused(source="dependabot")
+        self.fixture["pages"] = [[{"filename": "home/.omp/agent/mcp.json", "status": "modified"}]]
+        self.assert_refused()
 
 
 if __name__ == "__main__":

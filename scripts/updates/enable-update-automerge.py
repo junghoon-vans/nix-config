@@ -7,9 +7,6 @@ import re
 import subprocess
 import sys
 
-from dependabot_policy import DEPENDABOT_ACTION_PATHS
-
-
 REPOSITORY = "junghoon-vans/nix-config"
 BOT = "nix-config-dependabot[bot]"
 MANUAL_REVIEW_LABEL = "ci-repair/manual-review"
@@ -22,9 +19,7 @@ UPDATE_PATHS = {
     },
     "automation/update-gno": {"modules/languages/gno.nix"},
     "automation/update-apm-skills": {"apm.yml", "apm.lock.yaml", "docs/skills.md"},
-    "automation/update-npm-mcps": {"home/.omp/agent/mcp.json"},
 }
-DEPENDABOT_ID = 49699333
 SCHEMA_QUERY = """query {
   __type(name: "EnablePullRequestAutoMergeInput") {
     inputFields { name type { kind name } }
@@ -59,24 +54,11 @@ def held(pr):
     return any(label["name"].lower() == MANUAL_REVIEW_LABEL for label in pr["labels"])
 
 
-def validate_scope(pr, files, branch, head, source="updater"):
+def validate_scope(pr, files, branch, head):
     if held(pr):
         raise ValueError(f"{MANUAL_REVIEW_LABEL} requires manual review")
-    if source == "dependabot":
-        trusted_author = (
-            pr["user"]["login"] == "dependabot[bot]"
-            and pr["user"]["id"] == DEPENDABOT_ID
-            and pr["user"]["type"] == "Bot"
-        )
-        if re.fullmatch(r"dependabot/nix/flake-inputs-[0-9a-f]{10}", branch):
-            allowed = {"flake.nix", "flake.lock"}
-        elif re.fullmatch(r"dependabot/github_actions/github-actions-[0-9a-f]{10}", branch):
-            allowed = DEPENDABOT_ACTION_PATHS
-        else:
-            allowed = None
-    else:
-        trusted_author = pr["user"]["login"] == BOT and pr["user"]["type"] == "Bot"
-        allowed = UPDATE_PATHS.get(branch)
+    trusted_author = pr["user"]["login"] == BOT and pr["user"]["type"] == "Bot"
+    allowed = UPDATE_PATHS.get(branch)
     if not allowed or not re.fullmatch(r"[0-9a-f]{40}", head):
         raise ValueError("Unknown update branch or invalid expected head")
     if (
@@ -97,7 +79,7 @@ def validate_scope(pr, files, branch, head, source="updater"):
         raise ValueError("Updater files must be existing modified paths, not renames/additions/deletions")
 
 
-def enable(number, branch, head, source="updater"):
+def enable(number, branch, head):
     endpoint = f"repos/{REPOSITORY}/pulls/{number}"
     pr = api(endpoint)
     pages = api("--paginate", "--slurp", f"{endpoint}/files?per_page=100")
@@ -106,7 +88,7 @@ def enable(number, branch, head, source="updater"):
     current = api(endpoint)
     if pr["head"]["sha"] != current["head"]["sha"]:
         raise ValueError("PR head changed while reading files")
-    validate_scope(current, files, branch, head, source)
+    validate_scope(current, files, branch, head)
     schema = api("graphql", "-f", f"query={SCHEMA_QUERY}")
     fields = schema["data"]["__type"]["inputFields"]
     if not any(
@@ -118,7 +100,7 @@ def enable(number, branch, head, source="updater"):
     # Labels are not covered by expectedHeadOid. Refresh after schema lookup,
     # immediately before enabling (or accepting an existing auto-merge request).
     current = api(endpoint)
-    validate_scope(current, files, branch, head, source)
+    validate_scope(current, files, branch, head)
     existing = current.get("auto_merge")
     if existing:
         if existing["merge_method"] != "squash":
@@ -142,7 +124,7 @@ def enable(number, branch, head, source="updater"):
         if api(endpoint).get("auto_merge"):
             raise ValueError(f"{MANUAL_REVIEW_LABEL}: auto-merge revocation failed")
         raise ValueError(f"{MANUAL_REVIEW_LABEL}: auto-merge revoked; manual review required")
-    validate_scope(verified, files, branch, head, source)
+    validate_scope(verified, files, branch, head)
     if not verified.get("auto_merge") or verified["auto_merge"]["merge_method"] != "squash":
         raise ValueError("Auto-merge read-back failed; inspect PR manually")
     print(f"Enabled SQUASH auto-merge for PR #{number} at {head}; GitHub enforces required checks")
@@ -153,12 +135,11 @@ def main():
     parser.add_argument("--number", type=int, required=True)
     parser.add_argument("--branch", required=True)
     parser.add_argument("--head", required=True)
-    parser.add_argument("--source", choices=("updater", "dependabot"), default="updater")
     args = parser.parse_args()
     try:
         if args.number < 1:
             raise ValueError("PR number must be positive")
-        enable(args.number, args.branch, args.head, args.source)
+        enable(args.number, args.branch, args.head)
     except (ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         print(f"Auto-merge refused: {error}", file=sys.stderr)
         if isinstance(error, subprocess.CalledProcessError):
