@@ -75,6 +75,7 @@ let
             sys.exit(f"Expected Tern plugin ID {sys.argv[2]!r}, got {actual!r}")' "$source" "$id"
         ln -s "$source" "$out"
       '';
+  overseerOmpSource = "${config.home.homeDirectory}/${pluginDir}/overseer/omp";
 in
 {
   home.file =
@@ -85,12 +86,22 @@ in
       ".omp/agent/extensions/sterna-waitingfor.ts".source = "${sterna}/omp-extension/waitingfor.ts";
     };
 
-  # Reject aliases for the same ID before Home Manager changes any files.
-  home.activation.checkTernPluginLinks = lib.mkIf (plugins != { }) (
-    lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
-      ${lib.getExe pkgs.python3} -B ${../scripts/tern/check-plugin-links.py} \
-        ${lib.escapeShellArg "${config.home.homeDirectory}/${pluginDir}"} \
-        ${lib.escapeShellArgs (builtins.attrNames plugins)}
-    ''
-  );
+  home.activation = {
+    # Link the package after Home Manager places the pinned source, even if Tern never runs.
+    registerOverseerOmp = lib.mkIf (omp.enable && plugins ? overseer) (
+      lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        run ${lib.getExe pkgs.bash} ${../scripts/tern/register-overseer-omp.sh} \
+          ${lib.getExe omp.package} ${lib.getExe pkgs.jq} ${lib.escapeShellArg overseerOmpSource}
+      ''
+    );
+
+    # Reject aliases for the same ID before Home Manager changes any files.
+    checkTernPluginLinks = lib.mkIf (plugins != { }) (
+      lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+        ${lib.getExe pkgs.python3} -B ${../scripts/tern/check-plugin-links.py} \
+          ${lib.escapeShellArg "${config.home.homeDirectory}/${pluginDir}"} \
+          ${lib.escapeShellArgs (builtins.attrNames plugins)}
+      ''
+    );
+  };
 }
