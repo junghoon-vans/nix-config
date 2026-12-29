@@ -15,20 +15,10 @@ GATE = REPOSITORY / ".github/scripts/require-nix-validation"
 class ConfigurationChangeDetection(unittest.TestCase):
     def test_classification(self):
         cases = [
-            (["apm.yml"], "apm"),
-            (["apm.lock.yaml"], "apm"),
-            (["skills/local/SKILL.md"], "apm"),
-            (["apm.yml", "apm.lock.yaml", "docs/skills.md"], "apm"),
             (["README.md", "docs/activation.md"], "static"),
             ([".github/mergify.yml", "renovate.json"], "static"),
-            ([".github/workflows/update-dependencies.yml", "scripts/updates/open-update-pr.sh",
-              "scripts/updates/test_open_update_pr.py"], "static"),
             ([".github/mergify.yml", "flake.lock"], "darwin"),
-            ([".github/workflows/update-dependencies.yml", "modules/languages/gno.nix"], "darwin"),
             (["docs/apps.md"], "darwin"),
-            (["docs/skills.md", "README.md"], "darwin"),
-            (["skills/local/SKILL.md", "modules/languages/gno.nix"], "darwin"),
-            (["skills/local/SKILL.md", "README.md"], "darwin"),
             (["release-pins.json"], "darwin"),
             (["scripts/updates/test_dependency_report.py"], "darwin"),
             (["scripts/validation/check.sh"], "darwin"),
@@ -45,12 +35,39 @@ class ConfigurationChangeDetection(unittest.TestCase):
             ("scripts/updates/update-models.py", "darwin"),
             ("scripts/updates/codex_discovery.py", "darwin"),
             ("scripts/updates/test_model_workflow.py", "static"),
-            (".github/workflows/validate.yml", "darwin"),
             (".github/scripts/require-nix-validation", "darwin"),
         ]
         for path, profile in cases:
             with self.subTest(path=path):
-                self.check_paths([path], profile, model_support=True)
+                self.check_paths([path], profile, model_support=True,
+                                 updater_tests=path == "scripts/updates/test_model_workflow.py")
+
+    def test_skill_inputs_keep_only_the_validation_they_need(self):
+        cases = [
+            (["apm.yml"], "apm"),
+            (["apm.lock.yaml"], "apm"),
+            (["apm.yml", "apm.lock.yaml", "docs/skills.md"], "apm"),
+            (["docs/skills.md", "README.md"], "static"),
+            (["skills/local/SKILL.md", "README.md"], "apm"),
+            (["README.md", "skills/local/SKILL.md"], "apm"),
+            (["skills/local/SKILL.md", "modules/languages/gno.nix"], "darwin"),
+            (["scripts/security/scan-skills.py"], "darwin"),
+        ]
+        for paths, profile in cases:
+            with self.subTest(paths=paths):
+                self.check_paths(paths, profile, skill_validation=True)
+
+    def test_updater_checks_stay_enabled_in_static_and_mixed_profiles(self):
+        workflow = ".github/workflows/update-dependencies.yml"
+        self.check_paths([workflow], "static", updater_tests=True)
+        self.check_paths([workflow, "scripts/updates/open-update-pr.sh",
+                          "scripts/updates/test_open_update_pr.py"], "static", updater_tests=True)
+        self.check_paths([workflow, "apm.yml"], "apm", updater_tests=True, skill_validation=True)
+        self.check_paths([workflow, "modules/languages/gno.nix"], "darwin", updater_tests=True)
+
+    def test_validation_workflow_changes_exercise_model_and_skill_checks(self):
+        self.check_paths([".github/workflows/validate.yml"], "darwin",
+                         model_support=True, skill_validation=True)
 
     def test_omp_pin_change_requires_model_support(self):
         self.check_paths(["release-pins.json"], "darwin", model_support=True, changed_pin="omp")
@@ -59,7 +76,7 @@ class ConfigurationChangeDetection(unittest.TestCase):
         self.check_paths(["renovate.json", ".github/renovate.json"], "static", rename=True)
 
     def test_deleted_skill_qualifies(self):
-        self.check_paths(["skills/local/SKILL.md"], "apm", delete=True)
+        self.check_paths(["skills/local/SKILL.md"], "apm", delete=True, skill_validation=True)
 
     def test_removed_merge_policy_qualifies_for_static_validation(self):
         self.check_paths([".github/mergify.yml"], "static", delete=True)
@@ -68,13 +85,14 @@ class ConfigurationChangeDetection(unittest.TestCase):
         self.check_paths(["modules/languages/gno.nix"], "darwin", delete=True)
 
     def test_configuration_moved_into_skills_does_not_qualify(self):
-        self.check_paths(["modules/languages/gno.nix", "skills/local/SKILL.md"], "darwin", rename=True)
+        self.check_paths(["modules/languages/gno.nix", "skills/local/SKILL.md"], "darwin",
+                         rename=True, skill_validation=True)
 
     def test_configuration_moved_into_docs_does_not_take_static_path(self):
         self.check_paths(["modules/languages/gno.nix", "docs/moved.md"], "darwin", rename=True)
 
-    def check_paths(self, paths, profile, delete=False, rename=False, model_support=False,
-                    changed_pin="apm"):
+    def check_paths(self, paths, profile, *, delete=False, rename=False, model_support=False,
+                    skill_validation=False, updater_tests=False, changed_pin="apm"):
         with tempfile.TemporaryDirectory(prefix="configuration-ci-") as directory:
             root = Path(directory)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
@@ -134,6 +152,8 @@ class ConfigurationChangeDetection(unittest.TestCase):
             self.assertEqual(outputs, {
                 "profile": profile,
                 "model_support_required": str(model_support).lower(),
+                "skill_validation_required": str(skill_validation).lower(),
+                "updater_tests_required": str(updater_tests).lower(),
             })
 
 
