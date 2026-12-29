@@ -55,7 +55,6 @@ python3 -B scripts/updates/update-fixed-release.py --help >/dev/null
 python3 -B scripts/updates/update-tagged-skills.py --help >/dev/null
 python3 -B scripts/updates/collect-model-support.py --help >/dev/null
 python3 -B scripts/updates/update-models.py --help >/dev/null
-python3 -B scripts/updates/update-mcp-versions.py --help >/dev/null
 
 nix_files=()
 while IFS= read -r file; do
