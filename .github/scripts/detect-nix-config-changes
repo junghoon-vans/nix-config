@@ -6,8 +6,23 @@ base_sha=${1:?usage: detect-nix-config-changes <base-sha> <head-sha>}
 head_sha=${2:?usage: detect-nix-config-changes <base-sha> <head-sha>}
 base_sha=$(git merge-base "$base_sha" "$head_sha")
 
+model_support_required=false
 if ! git diff --quiet "$base_sha" "$head_sha" -- release-pins.json; then
   python3 -B scripts/validation/check-release-pins.py
+  model_support_required=$(python3 -B - "$base_sha" "$head_sha" <<'PY'
+import json
+import subprocess
+import sys
+
+
+def omp_version(ref):
+    pins = subprocess.check_output(["git", "show", f"{ref}:release-pins.json"])
+    return json.loads(pins)["omp"]["version"]
+
+
+print(str(omp_version(sys.argv[1]) != omp_version(sys.argv[2])).lower())
+PY
+  )
 fi
 
 # Disable rename detection so both sides of moves must satisfy the allowlist.
@@ -20,11 +35,19 @@ while IFS= read -r -d '' path; do
   case "$path" in
     apm.yml|apm.lock.yaml|docs/skills.md|skills/*) path_profile=apm ;;
     docs/apps.md) path_profile=darwin ;; # Generated from evaluated Darwin packages.
-    README.md|docs/*.md|.github/mergify.yml|renovate.json|\
+    README.md|docs/*.md|.github/mergify.yml|renovate.json|.github/renovate.json|\
     .github/workflows/update-dependencies.yml|\
     scripts/updates/open-update-pr.sh|scripts/updates/test_open_update_pr.py|\
     scripts/updates/test_model_workflow.py) path_profile=static ;;
     *) path_profile=darwin ;;
+  esac
+  case "$path" in
+    home/.omp/agent/config.yml|scripts/updates/*model*.py|\
+    scripts/updates/codex_discovery.py|scripts/updates/publish-model-update.sh|\
+    scripts/security/requirements.txt|.github/workflows/update-models.yml|\
+    .github/workflows/validate.yml|.github/scripts/detect-nix-config-changes|\
+    .github/scripts/require-nix-validation)
+      model_support_required=true ;;
   esac
   if [ -z "$profile" ]; then
     profile=$path_profile
@@ -33,4 +56,5 @@ while IFS= read -r -d '' path; do
   fi
 done < "$changed_paths"
 
-printf 'profile=%s\n' "${profile:-darwin}" >> "$GITHUB_OUTPUT"
+printf 'profile=%s\nmodel_support_required=%s\n' \
+  "${profile:-darwin}" "$model_support_required" >> "$GITHUB_OUTPUT"

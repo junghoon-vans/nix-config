@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       profile: ${{ steps.detect.outputs.profile }}
+      model_support_required: ${{ steps.detect.outputs.model_support_required }}
       skill_dependencies_changed: ${{ steps.skills.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +34,11 @@ jobs:
             bash -n "$script"
           done
           python3 -B scripts/validation/check-release-pins.py
-          python3 -m json.tool renovate.json >/dev/null
+          for config in renovate.json .github/renovate.json; do
+            if [ -f "$config" ]; then
+              python3 -m json.tool "$config" >/dev/null
+            fi
+          done
       - name: Test validation routing
         run: python3 -B -m unittest discover -s scripts/validation -p test_change_detection.py
       - name: Check matching Darwin release branches
@@ -47,9 +52,11 @@ jobs:
         run: python3 -B scripts/validation/check-doc-version-drift.py
       - name: Install lockfile parser
         run: python -m pip install --disable-pip-version-check -r scripts/security/requirements.txt
-      - name: Test update pull request helper
+      - name: Test update PR publishing and workflow contracts
         if: steps.detect.outputs.profile == 'static'
-        run: python3 -B -m unittest discover -s scripts/updates -p 'test_open_update_pr.py'
+        run: |
+          python3 -B -m unittest discover -s scripts/updates -p 'test_open_update_pr.py'
+          python3 -B -m unittest discover -s scripts/updates -p 'test_model_workflow.py'
       - name: Check generated skill inventory
         run: make skills-check
       - name: Test skill inspection contract
@@ -65,6 +72,8 @@ jobs:
 
   model-support:
     name: OpenAI model static compatibility
+    needs: changes
+    if: needs.changes.outputs.model_support_required == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -247,11 +256,6 @@ jobs:
     needs: [changes, apm, darwin, model-support]
     runs-on: ubuntu-latest
     steps:
-      - name: Require successful model support validation
-        if: needs.model-support.result != 'success'
-        run: |
-          printf '%s\n' 'OpenAI model compatibility validation did not succeed.' >&2
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require successful configuration validation
         env:
@@ -259,4 +263,6 @@ jobs:
           VALIDATION_PROFILE: ${{ needs.changes.outputs.profile }}
           APM_RESULT: ${{ needs.apm.result }}
           DARWIN_RESULT: ${{ needs.darwin.result }}
+          MODEL_SUPPORT_REQUIRED: ${{ needs.changes.outputs.model_support_required }}
+          MODEL_SUPPORT_RESULT: ${{ needs.model-support.result }}
         run: .github/scripts/require-nix-validation
