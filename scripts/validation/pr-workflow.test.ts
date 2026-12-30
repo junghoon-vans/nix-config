@@ -881,6 +881,28 @@ test("a repository web link cannot outlive its workspace binding", async () => {
   });
 });
 
+test("browser re-review opens the configured web channel without changing the recorded parent", async () => {
+  const workspace = "https://company.slack.com";
+  const browserUrl = `https://app.slack.com/client/T0123456789/${channel}`;
+  const omp = session();
+  await omp.setup({
+    formDialog: async () => ({ data: { channel: browserUrl, workspace, egoMode: "on" } }),
+    confirm: async () => true,
+    notify: () => {},
+  }, "org example");
+  await omp.registry("No MCP servers\n");
+  const share = (await omp.run("share", { transport: "ego" })).details!;
+  const parent = `${workspace}/archives/${channel}/p1735000000100001`;
+  await omp.run("record_delivery", { ticket: share.ticket, permalink: parent });
+
+  omp.remote.headRefOid = reviewHead;
+  const rereview = (await omp.run("request_rereview", { transport: "ego", headSha: reviewHead })).details!;
+  expect(rereview).toMatchObject({ workspace, channel, threadTs: ts, browserUrl });
+  const reply = `${workspace}/archives/${channel}/p1735000000100002`;
+  expect((await omp.run("record_delivery", { ticket: rereview.ticket, permalink: reply })).content[0].text).toContain("does not match");
+  expect((await omp.run("record_delivery", { ticket: rereview.ticket, permalink: `${reply}?thread_ts=${ts}&cid=${channel}` })).content[0].text).toContain("recorded");
+});
+
 test("browser receipts must match the opted-in workspace, channel and parent message", async () => {
   const path = process.env[configKey]!;
   const workspace = "https://company.slack.com";
