@@ -11,12 +11,12 @@ import urllib.request
 from pathlib import Path
 
 SPECS = {
-    "agent-desktop": ("vercel-labs/agent-desktop", "v", "agent-desktop-v{version}-aarch64-apple-darwin.tar.gz", False),
-    "apm": ("microsoft/apm", "v", "apm-darwin-arm64.tar.gz", False),
-    "bun": ("oven-sh/bun", "bun-v", "bun-darwin-aarch64.zip", True),
-    "gnomcp": ("gnoverse/gno-mcp", "v", "gno-mcp_darwin_arm64.tar.gz", False),
-    "officecli": ("iOfficeAI/OfficeCLI", "v", "officecli-mac-arm64", False),
-    "omp": ("can1357/oh-my-pi", "v", "omp-darwin-arm64", False),
+    "agent-desktop": ("vercel-labs/agent-desktop", "v", "agent-desktop-v{version}-aarch64-apple-darwin.tar.gz"),
+    "apm": ("microsoft/apm", "v", "apm-darwin-arm64.tar.gz"),
+    "bun": ("oven-sh/bun", "bun-v", "bun-darwin-aarch64.zip"),
+    "gnomcp": ("gnoverse/gno-mcp", "v", "gno-mcp_darwin_arm64.tar.gz"),
+    "officecli": ("iOfficeAI/OfficeCLI", "v", "officecli-mac-arm64"),
+    "omp": ("can1357/oh-my-pi", "v", "omp-darwin-arm64"),
 }
 
 LOGI_PACKAGE = "logi-options-plus"
@@ -100,7 +100,7 @@ def main() -> None:
         print(updated["version"])
         return
 
-    repository, tag_prefix, asset_template, unpack = SPECS[args.package]
+    repository, tag_prefix, asset_template = SPECS[args.package]
     release = github_json(f"/repos/{repository}/releases/latest")
     tag = release["tag_name"]
     if not tag.startswith(tag_prefix):
@@ -112,25 +112,7 @@ def main() -> None:
     except StopIteration as error:
         raise SystemExit(f"release {tag} has no {asset_name} asset") from error
 
-    prefetched = prefetch_file(url)
-    artifact_hash = prefetched["hash"]
-    if unpack:
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            unpacked = Path(temporary_directory) / "unpacked"
-            unpacked.mkdir()
-            subprocess.run(
-                ["unzip", "-qq", prefetched["storePath"], "-d", unpacked],
-                check=True,
-            )
-            subprocess.run(["chmod", "-R", "+w", unpacked], check=True)
-            artifact_hash = subprocess.run(
-                ["nix", "hash", "path", unpacked],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
-
-    manifest[args.package] = {"version": version, "hash": artifact_hash}
+    manifest[args.package] = {"version": version, "hash": prefetch_file(url)["hash"]}
     if args.package == "officecli":
         skill_url = f"https://raw.githubusercontent.com/{repository}/{tag}/skills/officecli/SKILL.md"
         skill = subprocess.run(

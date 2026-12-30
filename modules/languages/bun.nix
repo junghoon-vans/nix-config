@@ -13,14 +13,14 @@ let
     pname = "bun";
     inherit (bunRelease) version;
 
-    src = pkgs.fetchzip {
+    src = pkgs.fetchurl {
       url = "https://github.com/oven-sh/bun/releases/download/bun-v${bunRelease.version}/bun-darwin-aarch64.zip";
       inherit (bunRelease) hash;
-      stripRoot = false;
     };
+    nativeBuildInputs = [ pkgs.unzip ];
 
     installPhase = ''
-      install -Dm755 bun-darwin-aarch64/bun "$out/bin/bun"
+      install -Dm755 bun "$out/bin/bun"
     '';
   };
 in

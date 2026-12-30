@@ -195,7 +195,7 @@ def collect_rows(before, after):
                         continue
                     source = b or a or {}
                     if path == "release-pins.json":
-                        repository, prefix, *_ = fixed_release.SPECS.get(name, (None, "", "", False))
+                        repository, prefix, _ = fixed_release.SPECS.get(name, (None, "", ""))
                         rows.append(row(name, pin(a), pin(b), repository,
                                         prefix + a["version"] if a and a.get("version") else None,
                                         prefix + b["version"] if b and b.get("version") else None))
