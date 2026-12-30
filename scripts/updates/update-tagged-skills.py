@@ -7,8 +7,6 @@ import re
 import urllib.request
 from pathlib import Path
 
-from apm_lock import regenerate_lock
-
 SEMVER = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 GENERATED_TAG = re.compile(r"^agent-skills-[0-9a-f]{40}$")
 GIT_LINE = re.compile(r"^\s+- git: https://github\.com/([^/]+/[^.]+)\.git$")
@@ -71,6 +69,8 @@ def main() -> None:
     if args.check:
         print(str(changed).lower())
     elif changed:
+        from apm_lock import regenerate_lock
+
         manifest_path.write_text("\n".join(lines) + "\n")
         regenerate_lock(root, args.apm)
 
