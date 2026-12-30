@@ -53,39 +53,6 @@ jobs:
             "Automated fixed-release update. PR validation checks release pin structure and hashes and builds both Darwin hosts. Activation remains manual." \
             release-pins.json
 
-  gno:
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - name: Create repository-scoped update token
-        id: app-token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.DEPENDENCY_UPDATES_APP_CLIENT_ID }}
-          private-key: ${{ secrets.DEPENDENCY_UPDATES_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - name: Test Gno release updates
-        run: python3 -B -m unittest discover -s scripts/updates -p 'test_update_gno.py'
-      - name: Resolve latest stable Gno releases, hash, build, and smoke
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/updates/update-gno.py
-      - name: Open Gno toolchain update pull request
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GH_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-        run: |
-          scripts/updates/open-update-pr.sh \
-            automation/update-gno \
-            "Automated latest stable GitHub release update for Gno and gnopls. Pins release commits and recalculates source and Go dependency hashes. Builds and smoke-checks gno, gnokey, and gnopls against the shared GNOROOT before opening this PR. Normal PR validation evaluates and builds both Darwin hosts. Workstation activation remains manual." \
-            modules/languages/gno.nix
-
   tagged-skills:
     runs-on: macos-26
     steps:
@@ -166,7 +133,7 @@ jobs:
 
   updater-results:
     if: always()
-    needs: [fixed-releases, gno, tagged-skills, tern-plugins]
+    needs: [fixed-releases, tagged-skills, tern-plugins]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

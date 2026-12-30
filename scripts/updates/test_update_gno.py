@@ -74,7 +74,7 @@ class GnoUpdateTests(unittest.TestCase):
                  patch.object(updater.subprocess, "run", return_value=prefetched), \
                  patch.object(updater, "dependency_hash", return_value=updater.FAKE_HASH), \
                  patch.object(updater, "build", side_effect=evaluate):
-                updater.main()
+                updater.main([])
             self.assertEqual(updater.pin(path.read_text(), "gnoRev"), "a" * 40)
             self.assertEqual(updater.pin(path.read_text(), "gnoplsRev"), "b" * 40)
             self.assertEqual(len(evaluated), 2)
@@ -102,7 +102,7 @@ class GnoUpdateTests(unittest.TestCase):
                  patch.object(updater, "dependency_hash", return_value="sha256-new-dependencies"), \
                  patch.object(updater, "build", side_effect=subprocess.CalledProcessError(1, "nix build")):
                 with self.assertRaises(subprocess.CalledProcessError):
-                    updater.main()
+                    updater.main([])
             self.assertEqual(path.read_text(), original)
 
 
