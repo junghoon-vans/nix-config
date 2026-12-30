@@ -820,8 +820,11 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             if (queued.owner?.token !== scheduler || queued.owner.session !== current.session || queued.owner.turn !== current.turn) {
               return result("Only the scheduled owner can report this Slack re-review failure.");
             }
+            const { claim, marker } = await activeClaim(dir, head, join(dir, `${head}.claim.json`));
             await replaceRereviewJob(path, { ...queued, status: "failed", reason });
-            return result("Slack re-review failure recorded; an uncertain delivery must not be retried.");
+            return result(!claim || (claim.prepared && !marker)
+              ? "Slack re-review failed before delivery started. A new request_rereview can recover it."
+              : "Slack re-review failure recorded; an uncertain delivery must not be retried.");
           });
         }
         if (params.action === "share" || params.action === "request_rereview") {
@@ -937,6 +940,17 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               }
             }
           }
+          if (slot !== "opened") {
+            const jobPath = join(dir, `${slot}.rereview.json`);
+            const queued = await readJson<RereviewJob>(jobPath);
+            if (queued?.status === "failed") {
+              // Only an unstarted prepared claim reaches here. Transfer its scheduler
+              // ownership while holding the same lock used by begin_delivery.
+              await replaceRereviewJob(jobPath, {
+                status: "pending", replyUrl: queued.replyUrl, owner: schedulerOwner(ctx),
+              });
+            }
+          }
           // Archives permalinks can launch desktop Slack. Start in the web client when the
           // team is bound to this workspace; threadTs still identifies the only reply target.
           const browserUrl = transport !== "ego" ? undefined : route.slackTeamId
@@ -967,6 +981,9 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             if (params.action === "begin_delivery") {
               if (match[3] !== "opened") {
                 const queued = await readJson<RereviewJob>(join(dir, `${match[3]}.rereview.json`));
+                if (queued?.status === "failed") {
+                  return result("This Slack re-review failed. Run request_rereview to recover it if delivery did not start.");
+                }
                 const current = schedulerOwner(ctx);
                 if (queued?.owner && (queued.owner.token !== scheduler ||
                     queued.owner.session !== current.session || queued.owner.turn !== current.turn)) {

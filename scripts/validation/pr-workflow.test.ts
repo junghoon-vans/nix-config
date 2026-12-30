@@ -433,7 +433,8 @@ test("successful monitor replies request Slack re-review even at the original he
   expect(next.messages).toHaveLength(0);
   const recovered = await next.raw("request_rereview", { headSha: openHead });
   expect(recovered.details?.ticket).toBe(claim.details?.ticket);
-  await recoveredOwner.raw("begin_delivery", { ticket: recovered.details!.ticket });
+  expect((await omp.raw("begin_delivery", { ticket: recovered.details!.ticket })).content[0].text)
+    .toContain("send once now");
   await next.event({ ...shell, content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-124` }] });
   expect(next.messages).toHaveLength(0);
   next.remote.headRefOid = "c".repeat(40);
@@ -454,6 +455,46 @@ test("successful monitor replies request Slack re-review even at the original he
   await next.run("record_delivery", { ticket: recovered.details!.ticket, channel, ts: "1735000000.100002" });
   await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 });
+
+for (const started of [false, true]) {
+  test(`a failed re-review ${started ? "cannot be retried after start" : "can be reclaimed by another session before start"}`, async () => {
+    const original = session();
+    const opening = (await original.run("share")).details!;
+    await original.run("record_delivery", { ticket: opening.ticket, channel, ts });
+    await original.event({
+      toolName: "pr_monitor", input: { action: "reply" },
+      content: [{ type: "text", text: `Replied on thread PRRT_1: ${prUrl}#discussion_r123` }],
+    });
+    const { ticket } = (await original.raw("request_rereview", { headSha: openHead })).details!;
+    const start = { ticket };
+    if (started) {
+      expect((await original.raw("begin_delivery", start)).content[0].text).toContain("send once now");
+    }
+    const failure = await original.raw("report_rereview_failure", {
+      headSha: openHead, reason: "Could not verify Slack delivery",
+    });
+    expect((await original.raw("begin_delivery", start)).content[0].text).toContain("failed");
+    const replacement = session();
+    const retry = await replacement.raw("request_rereview", { headSha: openHead });
+    if (started) {
+      expect(failure.content[0].text).toContain("an uncertain delivery must not be retried");
+      expect(retry.content[0].text).toContain("do not resend until reconciled");
+      expect(retry.details).toBeUndefined();
+    } else {
+      expect(failure.content[0].text).toContain("failed before delivery started");
+      expect(retry.details?.ticket).toBe(ticket);
+      expect(retry.details?.threadTs).toBe(ts);
+      const competitor = session();
+      const starts = await Promise.all([original, replacement, competitor].map(omp =>
+        omp.raw("begin_delivery", start).then(r => r.content[0].text)));
+      expect(starts).toEqual([
+        "This Slack re-review is scheduled in another session; do not send.",
+        "Delivery started; send once now.",
+        "This Slack re-review is scheduled in another session; do not send.",
+      ]);
+    }
+  });
+}
 
 test("reload hands off an unstarted job even beside a malformed marker", async () => {
   const outgoing = session();
