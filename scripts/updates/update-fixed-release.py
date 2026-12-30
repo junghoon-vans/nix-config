@@ -86,6 +86,7 @@ def github_json(path: str) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("package", choices=sorted([*SPECS, LOGI_PACKAGE]))
+    parser.add_argument("--check", action="store_true", help="report whether a new release exists without fetching its asset")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[2]
@@ -93,6 +94,10 @@ def main() -> None:
     manifest = json.loads(manifest_path.read_text())
     if args.package == LOGI_PACKAGE:
         current = manifest[LOGI_PACKAGE]
+        if args.check:
+            changed = logi_archive_version(LOGI_ARCHIVE) != current["archiveVersion"]
+            print(str(changed).lower())
+            return
         updated = update_logi_pin(current)
         if updated != current:
             manifest[LOGI_PACKAGE] = updated
@@ -111,6 +116,9 @@ def main() -> None:
         url = next(asset["browser_download_url"] for asset in release["assets"] if asset["name"] == asset_name)
     except StopIteration as error:
         raise SystemExit(f"release {tag} has no {asset_name} asset") from error
+    if args.check:
+        print(str(version != manifest[args.package]["version"]).lower())
+        return
 
     manifest[args.package] = {"version": version, "hash": prefetch_file(url)["hash"]}
     if args.package == "officecli":
