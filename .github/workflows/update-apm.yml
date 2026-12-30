@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   probe:
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.release.outputs.changed }}
@@ -30,7 +31,9 @@ jobs:
 
   update:
     needs: probe
-    if: needs.probe.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch' ||
+        (needs.probe.result == 'success' && needs.probe.outputs.changed == 'true'))
     runs-on: macos-15
     steps:
       - name: Create repository-scoped update token
