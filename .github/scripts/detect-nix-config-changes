@@ -30,6 +30,7 @@ fi
 profile=
 skill_validation_required=false
 updater_tests_required=false
+apm_regression_required=false
 changed_paths=$(mktemp)
 trap 'rm -f "$changed_paths"' EXIT
 git diff --name-only --no-renames -z "$base_sha" "$head_sha" > "$changed_paths"
@@ -37,10 +38,25 @@ while IFS= read -r -d '' path; do
   case "$path" in
     apm.yml|apm.lock.yaml|skills/*) path_profile=apm ;;
     docs/apps.md) path_profile=darwin ;; # Generated from evaluated Darwin packages.
-    README.md|docs/*.md|.github/mergify.yml|renovate.json|.github/renovate.json|\
-    .github/workflows/update-dependencies.yml|\
+    README.md|docs/*.md|.github/mergify.yml|renovate.json|.github/renovate.json)
+      path_profile=static ;;
+    .github/workflows/update-dependencies.yml|.github/workflows/update-apm.yml|\
+    .github/workflows/update-apm-skills.yml|.github/workflows/update-gno.yml|\
+    .github/workflows/update-tern-plugins.yml|.github/workflows/update-logi-options.yml|\
     scripts/updates/open-update-pr.sh|scripts/updates/test_open_update_pr.py|\
-    scripts/updates/test_model_workflow.py) path_profile=static ;;
+    scripts/updates/test_model_workflow.py|scripts/updates/update-fixed-release.py|\
+    scripts/updates/update-gno.py|scripts/updates/update-tagged-skills.py|\
+    scripts/updates/update-tern-plugins.py|scripts/updates/report-update-results.py|\
+    scripts/updates/test_update_fixed_release.py|scripts/updates/test_apm_lock.py|\
+    scripts/updates/test_update_gno.py|scripts/updates/test_update_tern_plugins.py|\
+    scripts/updates/test_update_results.py)
+      path_profile=static
+      updater_tests_required=true
+      ;;
+    scripts/updates/test_update_tagged_skills.py)
+      path_profile=apm
+      apm_regression_required=true
+      ;;
     *) path_profile=darwin ;;
   esac
   case "$path" in
@@ -58,11 +74,6 @@ while IFS= read -r -d '' path; do
     .github/scripts/detect-nix-config-changes)
       skill_validation_required=true ;;
   esac
-  case "$path" in
-    .github/workflows/update-dependencies.yml|scripts/updates/open-update-pr.sh|\
-    scripts/updates/test_open_update_pr.py|scripts/updates/test_model_workflow.py)
-      updater_tests_required=true ;;
-  esac
   case "$profile:$path_profile" in
     :*|*:darwin|static:apm) profile=$path_profile ;;
   esac
@@ -70,5 +81,5 @@ done < "$changed_paths"
 
 printf 'profile=%s\nmodel_support_required=%s\n' \
   "${profile:-darwin}" "$model_support_required" >> "$GITHUB_OUTPUT"
-printf 'skill_validation_required=%s\nupdater_tests_required=%s\n' \
-  "$skill_validation_required" "$updater_tests_required" >> "$GITHUB_OUTPUT"
+printf 'skill_validation_required=%s\nupdater_tests_required=%s\napm_regression_required=%s\n' \
+  "$skill_validation_required" "$updater_tests_required" "$apm_regression_required" >> "$GITHUB_OUTPUT"
