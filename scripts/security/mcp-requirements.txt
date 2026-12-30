@@ -1,2 +1,2 @@
 cisco-ai-mcp-scanner @ git+https://github.com/cisco-ai-defense/mcp-scanner.git@4.8.9
-mcp==2.3.0
+mcp==2.4.1
