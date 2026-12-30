@@ -98,7 +98,9 @@ async function activeClaim(dir: string, slot: string, path: string) {
 }
 
 async function hasDeliveryMarker(dir: string, slot: string): Promise<boolean> {
-  return (await readdir(dir)).some(name => name.startsWith(`${slot}.`) && name.endsWith(".started"));
+  // Superseded claims use directories as redirects, not as evidence of a send.
+  return (await readdir(dir, { withFileTypes: true })).some(entry =>
+    !entry.isDirectory() && entry.name.startsWith(`${slot}.`) && entry.name.endsWith(".started"));
 }
 
 async function readRoutes(path: string): Promise<Routes> {

@@ -470,9 +470,17 @@ for (const state of ["unstarted", "started", "orphaned", "released"]) {
     if (state !== "unstarted") {
       expect((await original.raw("begin_delivery", start)).content[0].text).toContain("send once now");
     }
+    const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+    const claimPath = join(dir, `${openHead}.claim.json`);
     if (state === "orphaned") {
-      await unlink(join(scratch, "omp-pr-workflow", "example", "repo", "7", `${openHead}.claim.json`));
+      await unlink(claimPath);
     } else if (state === "released") {
+      const predecessor = "00000000-0000-4000-8000-000000000000";
+      const redirect = join(dir, `${openHead}.${predecessor}.started`);
+      const active = JSON.parse(await readFile(claimPath, "utf8"));
+      await mkdir(redirect);
+      await writeFile(join(redirect, "next.json"), JSON.stringify(active));
+      await writeFile(claimPath, JSON.stringify({ ...active, ticket: `${ticket.split("/").slice(0, -1).join("/")}/${predecessor}` }));
       expect((await original.raw("release_unsent", start)).content[0].text).toContain("released");
     }
     const failure = await original.raw("report_rereview_failure", {
