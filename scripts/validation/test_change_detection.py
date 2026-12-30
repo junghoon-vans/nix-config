@@ -70,7 +70,6 @@ class ConfigurationChangeDetection(unittest.TestCase):
             [".github/workflows/update-logi-options.yml", ".github/workflows/update-dependencies.yml",
              "scripts/updates/report-update-results.py", "scripts/updates/test_update_results.py"],
             [".github/workflows/update-apm.yml", "scripts/updates/update-fixed-release.py"],
-            [".github/workflows/update-apm-skills.yml", "scripts/updates/update-tagged-skills.py"],
             [".github/workflows/update-gno.yml", "scripts/updates/update-gno.py"],
             [".github/workflows/update-tern-plugins.yml", "scripts/updates/update-tern-plugins.py"],
         ):
@@ -89,9 +88,13 @@ class ConfigurationChangeDetection(unittest.TestCase):
         self.check_paths([".github/workflows/update-unknown.yml"], "darwin")
 
     def test_tagged_skill_regression_uses_apm_without_full_darwin(self):
-        self.check_paths(["scripts/updates/test_update_tagged_skills.py",
-                          ".github/workflows/update-apm-skills.yml"], "apm",
-                         updater_tests=True, apm_regression=True)
+        for path in (".github/workflows/update-apm-skills.yml",
+                     "scripts/updates/update-tagged-skills.py",
+                     "scripts/updates/test_update_tagged_skills.py"):
+            with self.subTest(path=path):
+                self.check_paths([path], "apm", updater_tests=True, apm_regression=True)
+        self.check_paths(["scripts/updates/update-tagged-skills.py", "flake.lock"],
+                         "darwin", updater_tests=True, apm_regression=True)
 
     def test_validation_workflow_changes_exercise_model_and_skill_checks(self):
         self.check_paths([".github/workflows/validate.yml"], "darwin",

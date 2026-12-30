@@ -41,20 +41,22 @@ while IFS= read -r -d '' path; do
     README.md|docs/*.md|.github/mergify.yml|renovate.json|.github/renovate.json)
       path_profile=static ;;
     .github/workflows/update-dependencies.yml|.github/workflows/update-apm.yml|\
-    .github/workflows/update-apm-skills.yml|.github/workflows/update-gno.yml|\
+    .github/workflows/update-gno.yml|\
     .github/workflows/update-tern-plugins.yml|.github/workflows/update-logi-options.yml|\
     scripts/updates/open-update-pr.sh|scripts/updates/test_open_update_pr.py|\
     scripts/updates/test_model_workflow.py|scripts/updates/update-fixed-release.py|\
-    scripts/updates/update-gno.py|scripts/updates/update-tagged-skills.py|\
+    scripts/updates/update-gno.py|\
     scripts/updates/update-tern-plugins.py|scripts/updates/report-update-results.py|\
     scripts/updates/test_update_fixed_release.py|scripts/updates/test_apm_lock.py|\
     scripts/updates/test_update_gno.py|scripts/updates/test_update_tern_plugins.py|\
-    scripts/updates/test_update_results.py)
+    scripts/updates/test_update_results.py|scripts/validation/lint-updater-workflows.sh)
       path_profile=static
       updater_tests_required=true
       ;;
+    .github/workflows/update-apm-skills.yml|scripts/updates/update-tagged-skills.py|\
     scripts/updates/test_update_tagged_skills.py)
       path_profile=apm
+      updater_tests_required=true
       apm_regression_required=true
       ;;
     *) path_profile=darwin ;;

@@ -28,6 +28,7 @@ bash_scripts=(
   scripts/updates/open-update-pr.sh
   scripts/updates/publish-model-update.sh
   scripts/validation/check.sh
+  scripts/validation/lint-updater-workflows.sh
   scripts/zed/install-gno-extension.sh
 )
 
