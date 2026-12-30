@@ -103,6 +103,10 @@ class ConfigurationChangeDetection(unittest.TestCase):
     def test_omp_pin_change_requires_model_support(self):
         self.check_paths(["release-pins.json"], "darwin", model_support=True, changed_pin="omp")
 
+    def test_actionlint_pin_change_requires_workflow_lint(self):
+        self.check_paths(["release-pins.json"], "darwin",
+                         updater_tests=True, changed_pin="actionlint")
+
     def test_relocated_renovate_config_stays_static(self):
         self.check_paths(["renovate.json", ".github/renovate.json"], "static", rename=True)
 

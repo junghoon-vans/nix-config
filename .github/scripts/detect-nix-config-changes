@@ -7,29 +7,33 @@ head_sha=${2:?usage: detect-nix-config-changes <base-sha> <head-sha>}
 base_sha=$(git merge-base "$base_sha" "$head_sha")
 
 model_support_required=false
+updater_tests_required=false
 if ! git diff --quiet "$base_sha" "$head_sha" -- release-pins.json; then
   python3 -B scripts/validation/check-release-pins.py
-  model_support_required=$(python3 -B - "$base_sha" "$head_sha" <<'PY'
+  pin_changes=$(python3 -B - "$base_sha" "$head_sha" <<'PY'
 import json
 import subprocess
 import sys
 
 
-def omp_version(ref):
-    pins = subprocess.check_output(["git", "show", f"{ref}:release-pins.json"])
-    return json.loads(pins)["omp"]["version"]
+def release_pins(ref):
+    return json.loads(subprocess.check_output(["git", "show", f"{ref}:release-pins.json"]))
 
 
-print(str(omp_version(sys.argv[1]) != omp_version(sys.argv[2])).lower())
+before, after = map(release_pins, sys.argv[1:3])
+print(
+    str(before["omp"]["version"] != after["omp"]["version"]).lower(),
+    str(before.get("actionlint") != after.get("actionlint")).lower(),
+)
 PY
   )
+  read -r model_support_required updater_tests_required <<< "$pin_changes"
 fi
 
 # Account for both sides of moves. Static changes can share the APM path;
 # unknown paths and empty diffs still require full Darwin validation.
 profile=
 skill_validation_required=false
-updater_tests_required=false
 apm_regression_required=false
 changed_paths=$(mktemp)
 trap 'rm -f "$changed_paths"' EXIT
