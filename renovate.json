@@ -4,6 +4,7 @@
     "config:recommended"
   ],
   "automerge": false,
+  "rebaseWhen": "behind-base-branch",
   "nix": {
     "enabled": true,
     "lockFileMaintenance": {
