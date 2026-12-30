@@ -24,6 +24,7 @@ bash_scripts=(
   scripts/nix/home-manager-backups-cleanup.sh
   scripts/nix/install-logi-options-plus.sh
   scripts/nix/passwordless-sudo.sh
+  scripts/security/install-skillspector.sh
   scripts/tern/register-overseer-omp.sh
   scripts/updates/open-update-pr.sh
   scripts/updates/publish-model-update.sh
