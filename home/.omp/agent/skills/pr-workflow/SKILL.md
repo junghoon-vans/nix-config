@@ -30,7 +30,7 @@ If `hideLinkPreviews` is true, send with `unfurl_links: false` and `unfurl_media
 
 #### Finding the thread reply editor
 
-Open the recorded parent permalink. Follow Slack's visible browser redirect, then verify the workspace, channel ID, parent message timestamp, and PR link. If the thread is not open, use **Reply to thread** (also shown as **Reply in thread** in some views) on that exact message.
+Open the supplied `browserUrl`. If it opens the Slack web channel, use that channel's search for the exact PR link to locate the recorded parent. Verify the workspace, channel ID, parent message timestamp (`threadTs`), and exact PR link before opening its thread. If the URL is a parent permalink, follow Slack's visible browser redirect and apply the same checks. If the thread is not open, use **Reply to thread** (also shown as **Reply in thread** in some views) on that exact message.
 
 Do not conclude that Slack has no reply editor from a single accessibility snapshot. Wait for exactly one visible thread panel whose **parent message inside that panel** matches the recorded permalink or channel ID and parent timestamp. An open panel in the same channel or a matching message elsewhere on the page is not sufficient. Wait for that panel's one visible, editable composer. If the snapshot does not expose it, inspect the DOM read-only within the verified panel; the observed editor is `[contenteditable="true"]` with an accessible label beginning `Reply to thread in `. Never substitute the channel composer or an unlabeled hidden editor.
 
@@ -50,7 +50,7 @@ Run `/pr-workflow` in OMP to configure the current repository, or `/pr-workflow 
 
 Run `/pr-workflow org <name>` for an organization default, or `/pr-workflow owner <login>` for a personal GitHub namespace. OMP verifies the GitHub account and asks for confirmation before broadening delivery. This covers every repository under that account unless it has an override or block. Clear the account-wide channel to remove that default without removing repository settings. Saving does not send a message or move existing threads.
 
-Set **Slack workspace URL** to the approved `https://<workspace>.slack.com` origin. Pasting a workspace-specific Slack channel link can also fill this value. If the approved Slack MCP uses a server alias without “Slack” in its name, set **Slack MCP server name** to that exact OMP name. For browser fallback, select **Allow Ego Lite in the configured workspace**. It is off by default and can be disabled on a repository that inherits an account-wide route.
+Set **Slack workspace URL** to the approved `https://<workspace>.slack.com` origin. For Ego Lite, paste the channel URL from Slack's web client (`https://app.slack.com/client/<team>/<channel>`) to prefer browser navigation for both new shares and re-reviews. The configured team must be bound to the same Slack workspace. If the approved Slack MCP uses a server alias without “Slack” in its name, set **Slack MCP server name** to that exact OMP name. For browser fallback, select **Allow Ego Lite in the configured workspace**. It is off by default and can be disabled on a repository that inherits an account-wide route.
 
 The form saves to `$XDG_CONFIG_HOME/omp-pr-workflow/routes.json` (default `~/.config/omp-pr-workflow/routes.json`). You can also edit that JSON directly, or set `OMP_PR_WORKFLOW_CONFIG` to an absolute path to override its location:
 

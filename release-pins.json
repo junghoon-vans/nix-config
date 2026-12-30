@@ -1,4 +1,8 @@
 {
+  "actionlint": {
+    "version": "1.7.12",
+    "hash": "sha256-isqNuW8blHcPGw1ytt3cseu4EjyzcSUwsIzDh7NJo9g="
+  },
   "agent-desktop": {
     "version": "1.0.2",
     "hash": "sha256-e+44UZbXtHjegM8FykMEqqOPDrpZOzQGrTwkfBdzvhk="

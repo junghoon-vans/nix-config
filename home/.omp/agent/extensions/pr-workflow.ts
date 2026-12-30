@@ -937,11 +937,11 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               }
             }
           }
-          const browserUrl = transport !== "ego" ? undefined : threadTs
-            ? `${workspace}/archives/${channel}/p${threadTs.replace(".", "")}`
-            : route.slackTeamId
-              ? `https://app.slack.com/client/${route.slackTeamId}/${channel}`
-              : `${workspace}/archives/${channel}`;
+          // Archives permalinks can launch desktop Slack. Start in the web client when the
+          // team is bound to this workspace; threadTs still identifies the only reply target.
+          const browserUrl = transport !== "ego" ? undefined : route.slackTeamId
+            ? `https://app.slack.com/client/${route.slackTeamId}/${channel}`
+            : `${workspace}/archives/${channel}${threadTs ? `/p${threadTs.replace(".", "")}` : ""}`;
           const details = { ...claim, prUrl: pr.url, message, browserUrl, mcpServer, hideLinkPreviews: route.hideLinkPreviews ?? false };
           return result(JSON.stringify(details), details);
           });
