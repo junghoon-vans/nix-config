@@ -6,28 +6,69 @@ base_sha=${1:?usage: detect-nix-config-changes <base-sha> <head-sha>}
 head_sha=${2:?usage: detect-nix-config-changes <base-sha> <head-sha>}
 base_sha=$(git merge-base "$base_sha" "$head_sha")
 
+model_support_required=false
 if ! git diff --quiet "$base_sha" "$head_sha" -- release-pins.json; then
   python3 -B scripts/validation/check-release-pins.py
+  model_support_required=$(python3 -B - "$base_sha" "$head_sha" <<'PY'
+import json
+import subprocess
+import sys
+
+
+def omp_version(ref):
+    pins = subprocess.check_output(["git", "show", f"{ref}:release-pins.json"])
+    return json.loads(pins)["omp"]["version"]
+
+
+print(str(omp_version(sys.argv[1]) != omp_version(sys.argv[2])).lower())
+PY
+  )
 fi
 
-# Disable rename detection so both sides of moves must satisfy the allowlist.
-# Unknown paths, mixed changes and empty diffs take the full validation path.
+# Account for both sides of moves. Static changes can share the APM path;
+# unknown paths and empty diffs still require full Darwin validation.
 profile=
+skill_validation_required=false
+updater_tests_required=false
 changed_paths=$(mktemp)
 trap 'rm -f "$changed_paths"' EXIT
 git diff --name-only --no-renames -z "$base_sha" "$head_sha" > "$changed_paths"
 while IFS= read -r -d '' path; do
   case "$path" in
-    apm.yml|apm.lock.yaml|docs/skills.md|skills/*) path_profile=apm ;;
+    apm.yml|apm.lock.yaml|skills/*) path_profile=apm ;;
     docs/apps.md) path_profile=darwin ;; # Generated from evaluated Darwin packages.
-    README.md|docs/*.md) path_profile=static ;;
+    README.md|docs/*.md|.github/mergify.yml|renovate.json|.github/renovate.json|\
+    .github/workflows/update-dependencies.yml|\
+    scripts/updates/open-update-pr.sh|scripts/updates/test_open_update_pr.py|\
+    scripts/updates/test_model_workflow.py) path_profile=static ;;
     *) path_profile=darwin ;;
   esac
-  if [ -z "$profile" ]; then
-    profile=$path_profile
-  elif [ "$profile" != "$path_profile" ]; then
-    profile=darwin
-  fi
+  case "$path" in
+    home/.omp/agent/config.yml|scripts/updates/*model*.py|\
+    scripts/updates/codex_discovery.py|scripts/updates/publish-model-update.sh|\
+    scripts/security/requirements.txt|.github/workflows/update-models.yml|\
+    .github/workflows/validate.yml|.github/scripts/detect-nix-config-changes|\
+    .github/scripts/require-nix-validation)
+      model_support_required=true ;;
+  esac
+  case "$path" in
+    apm.yml|apm.lock.yaml|skills/*|docs/skills.md|scripts/docs/update-skills.py|\
+    scripts/security/scan-skills.py|scripts/security/test_scan_skills.py|\
+    scripts/security/requirements.txt|Makefile|.github/workflows/validate.yml|\
+    .github/scripts/detect-nix-config-changes)
+      skill_validation_required=true ;;
+  esac
+  case "$path" in
+    .github/workflows/update-dependencies.yml|scripts/updates/open-update-pr.sh|\
+    scripts/updates/test_open_update_pr.py|scripts/updates/test_model_workflow.py)
+      updater_tests_required=true ;;
+  esac
+  case "$profile:$path_profile" in
+    :*|*:darwin|static:apm) profile=$path_profile ;;
+  esac
 done < "$changed_paths"
 
-printf 'profile=%s\n' "${profile:-darwin}" >> "$GITHUB_OUTPUT"
+printf 'profile=%s\nmodel_support_required=%s\n' \
+  "${profile:-darwin}" "$model_support_required" >> "$GITHUB_OUTPUT"
+printf 'skill_validation_required=%s\nupdater_tests_required=%s\n' \
+  "$skill_validation_required" "$updater_tests_required" >> "$GITHUB_OUTPUT"
