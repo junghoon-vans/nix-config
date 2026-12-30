@@ -6,11 +6,22 @@ set -euo pipefail
 : "${VALIDATION_PROFILE:?VALIDATION_PROFILE must be set}"
 : "${APM_RESULT:?APM_RESULT must be set}"
 : "${DARWIN_RESULT:?DARWIN_RESULT must be set}"
+: "${MODEL_SUPPORT_REQUIRED:?MODEL_SUPPORT_REQUIRED must be set}"
+: "${MODEL_SUPPORT_RESULT:?MODEL_SUPPORT_RESULT must be set}"
 
 if [ "$CHANGES_RESULT" != "success" ]; then
   printf 'Change detection or pinned skill input validation failed: changes=%s\n' "$CHANGES_RESULT" >&2
   exit 1
 fi
+
+case "$MODEL_SUPPORT_REQUIRED:$MODEL_SUPPORT_RESULT" in
+  true:success|false:skipped) ;;
+  *)
+    printf 'OpenAI model validation: required=%s result=%s\n' \
+      "$MODEL_SUPPORT_REQUIRED" "$MODEL_SUPPORT_RESULT" >&2
+    exit 1
+    ;;
+esac
 
 case "$VALIDATION_PROFILE" in
   static)
