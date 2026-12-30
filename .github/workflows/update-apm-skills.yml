@@ -1,0 +1,78 @@
+name: update tagged APM skills
+
+on:
+  schedule:
+    - cron: "0 15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-apm-skills
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.tags.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install manifest parser
+        run: python3 -m pip install --disable-pip-version-check -r scripts/security/requirements.txt
+      - id: tags
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          changed=$(python3 -B scripts/updates/update-tagged-skills.py --check)
+          printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
+
+  update:
+    needs: probe
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch' ||
+        (needs.probe.result == 'success' && needs.probe.outputs.changed == 'true'))
+    runs-on: macos-26
+    steps:
+      - name: Create repository-scoped update token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.DEPENDENCY_UPDATES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDENCY_UPDATES_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - name: Install manifest parser
+        run: python -m pip install --disable-pip-version-check -r scripts/security/requirements.txt
+      - name: Update and verify tagged APM skills
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APM_GITHUB_AUTH_FIRST: "1"
+          APM_STRICT_HOST_CREDENTIALS: "1"
+        run: |
+          apm_store=$(nix build --no-link --print-out-paths .#apm)
+          APM_TEST_APM="$apm_store/bin/apm" \
+            python3 -B -m unittest discover -s scripts/updates -p 'test_update_tagged_skills.py'
+          python3 -B scripts/updates/update-tagged-skills.py --apm "$apm_store/bin/apm"
+          make skills
+          nix develop --no-write-lock-file --command bash scripts/apm/check.sh "$apm_store/bin/apm"
+      - name: Open skill update pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: >-
+          scripts/updates/open-update-pr.sh automation/update-apm-skills
+          'Updates tagged APM skill dependencies. Commit-only dependencies remain pinned for manual review.'
+          apm.yml apm.lock.yaml docs/skills.md
