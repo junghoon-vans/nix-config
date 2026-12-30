@@ -34,7 +34,7 @@ jobs:
     if: >-
       !cancelled() && (github.event_name == 'workflow_dispatch' ||
         (needs.probe.result == 'success' && needs.probe.outputs.changed == 'true'))
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Create repository-scoped update token
         id: app-token
