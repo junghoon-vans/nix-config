@@ -65,12 +65,47 @@ class ConfigurationChangeDetection(unittest.TestCase):
         self.check_paths([workflow, "apm.yml"], "apm", updater_tests=True, skill_validation=True)
         self.check_paths([workflow, "modules/languages/gno.nix"], "darwin", updater_tests=True)
 
+    def test_independent_updaters_take_the_static_path(self):
+        for paths in (
+            [".github/workflows/update-logi-options.yml", ".github/workflows/update-dependencies.yml",
+             "scripts/updates/report-update-results.py", "scripts/updates/test_update_results.py"],
+            [".github/workflows/update-apm.yml", "scripts/updates/update-fixed-release.py"],
+            [".github/workflows/update-gno.yml", "scripts/updates/update-gno.py"],
+            [".github/workflows/update-tern-plugins.yml", "scripts/updates/update-tern-plugins.py"],
+        ):
+            with self.subTest(paths=paths):
+                self.check_paths(paths, "static", updater_tests=True)
+
+    def test_updater_deletion_does_not_require_a_mac(self):
+        self.check_paths([".github/workflows/update-dependencies.yml"], "static",
+                         delete=True, updater_tests=True)
+
+    def test_updater_changes_keep_real_package_validation(self):
+        self.check_paths([".github/workflows/update-logi-options.yml", "release-pins.json"],
+                         "darwin", updater_tests=True)
+        self.check_paths([".github/workflows/update-gno.yml", "flake.lock"],
+                         "darwin", updater_tests=True)
+        self.check_paths([".github/workflows/update-unknown.yml"], "darwin")
+
+    def test_tagged_skill_regression_uses_apm_without_full_darwin(self):
+        for path in (".github/workflows/update-apm-skills.yml",
+                     "scripts/updates/update-tagged-skills.py",
+                     "scripts/updates/test_update_tagged_skills.py"):
+            with self.subTest(path=path):
+                self.check_paths([path], "apm", updater_tests=True, apm_regression=True)
+        self.check_paths(["scripts/updates/update-tagged-skills.py", "flake.lock"],
+                         "darwin", updater_tests=True, apm_regression=True)
+
     def test_validation_workflow_changes_exercise_model_and_skill_checks(self):
         self.check_paths([".github/workflows/validate.yml"], "darwin",
                          model_support=True, skill_validation=True)
 
     def test_omp_pin_change_requires_model_support(self):
         self.check_paths(["release-pins.json"], "darwin", model_support=True, changed_pin="omp")
+
+    def test_actionlint_pin_change_requires_workflow_lint(self):
+        self.check_paths(["release-pins.json"], "darwin",
+                         updater_tests=True, changed_pin="actionlint")
 
     def test_relocated_renovate_config_stays_static(self):
         self.check_paths(["renovate.json", ".github/renovate.json"], "static", rename=True)
@@ -92,7 +127,7 @@ class ConfigurationChangeDetection(unittest.TestCase):
         self.check_paths(["modules/languages/gno.nix", "docs/moved.md"], "darwin", rename=True)
 
     def check_paths(self, paths, profile, *, delete=False, rename=False, model_support=False,
-                    skill_validation=False, updater_tests=False, changed_pin="apm"):
+                    skill_validation=False, updater_tests=False, apm_regression=False, changed_pin="apm"):
         with tempfile.TemporaryDirectory(prefix="configuration-ci-") as directory:
             root = Path(directory)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
@@ -154,6 +189,7 @@ class ConfigurationChangeDetection(unittest.TestCase):
                 "model_support_required": str(model_support).lower(),
                 "skill_validation_required": str(skill_validation).lower(),
                 "updater_tests_required": str(updater_tests).lower(),
+                "apm_regression_required": str(apm_regression).lower(),
             })
 
 

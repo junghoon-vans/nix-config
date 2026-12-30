@@ -16,6 +16,7 @@ jobs:
     outputs:
       profile: ${{ steps.detect.outputs.profile }}
       model_support_required: ${{ steps.detect.outputs.model_support_required }}
+      apm_regression_required: ${{ steps.detect.outputs.apm_regression_required }}
       skill_dependencies_changed: ${{ steps.skills.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,11 +56,19 @@ jobs:
           steps.detect.outputs.skill_validation_required == 'true' ||
           (steps.detect.outputs.updater_tests_required == 'true' && steps.detect.outputs.profile != 'darwin')
         run: python -m pip install --disable-pip-version-check -r scripts/security/requirements.txt
-      - name: Test update PR publishing and workflow contracts
+      - name: Lint updater workflows
+        if: steps.detect.outputs.updater_tests_required == 'true'
+        run: scripts/validation/lint-updater-workflows.sh
+      - name: Test updater and PR publishing contracts
         if: steps.detect.outputs.updater_tests_required == 'true' && steps.detect.outputs.profile != 'darwin'
+        working-directory: scripts/updates
         run: |
-          python3 -B -m unittest discover -s scripts/updates -p 'test_open_update_pr.py'
-          python3 -B -m unittest discover -s scripts/updates -p 'test_model_workflow.py'
+          suites=(test_open_update_pr test_model_workflow test_update_fixed_release
+                  test_apm_lock test_update_gno test_update_tern_plugins)
+          if [ -f test_update_results.py ]; then
+            suites+=(test_update_results)
+          fi
+          python3 -B -m unittest "${suites[@]}"
       - name: Check generated skill inventory
         if: steps.detect.outputs.skill_validation_required == 'true'
         run: make skills-check
@@ -213,9 +222,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/ci/prefetch-github-sources.py .#apm
       - name: Verify locked APM deployment in an isolated home
+        env:
+          APM_REGRESSION_REQUIRED: ${{ needs.changes.outputs.apm_regression_required }}
         run: |
           apm_store="$(nix build --no-link --print-out-paths .#apm)"
           nix develop --no-write-lock-file --command bash scripts/apm/check.sh "$apm_store/bin/apm"
+          if [ "$APM_REGRESSION_REQUIRED" = true ]; then
+            APM_TEST_APM="$apm_store/bin/apm" nix develop --no-write-lock-file --command \
+              python3 -B -m unittest discover -s scripts/updates -p test_update_tagged_skills.py
+          fi
 
   darwin:
     needs: changes
