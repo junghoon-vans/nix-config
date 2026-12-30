@@ -10,7 +10,26 @@
       "enabled": true
     }
   },
+  "customDatasources": {
+    "darwin-release-asset": {
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/{{{packageName}}}/releases/latest",
+      "transformTemplates": [
+        "($asset := assets[name in ['bun-darwin-aarch64.zip', 'gno-mcp_darwin_arm64.tar.gz', 'omp-darwin-arm64']]; $hex := '0123456789abcdef'; $base64 := 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; $index := function($s, $i) { $length($substringBefore($hex, $substring($s, $i, 1))) }; $sri := function($h) { 'sha256-' & $join($map([0..20], function($i) { ($j := $i * 3; $a := $index($h, $j); $b := $index($h, $j + 1); $c := $index($h, $j + 2); $substring($base64, $a * 4 + $floor($b / 4), 1) & $substring($base64, ($b % 4) * 16 + $c, 1)) })) & $substring($base64, $index($h, 63) * 4, 1) & '=' }; {'releases': $count($asset) = 1 and $exists($match($asset.digest, /^sha256:[0-9a-f]{64}$/)) ? [{'version': $replace(tag_name, /^(bun-v|v)/, ''), 'digest': $sri($substring($asset.digest, 7)), 'releaseTimestamp': published_at}] : []})"
+      ]
+    }
+  },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update the Bun release and its archive hash together",
+      "managerFilePatterns": ["/^release-pins\\.json$/"],
+      "matchStrings": [
+        "\"bun\"\\s*:\\s*\\{\\s*\"version\"\\s*:\\s*\"(?<currentValue>[^\"]+)\",\\s*\"hash\"\\s*:\\s*\"(?<currentDigest>sha256-[A-Za-z0-9+/]{43}=)\"\\s*\\}"
+      ],
+      "packageNameTemplate": "oven-sh/bun",
+      "datasourceTemplate": "custom.darwin-release-asset",
+      "versioningTemplate": "semver"
+    },
     {
       "description": "Update exact stable npm pins in enabled OMP MCP servers",
       "customType": "jsonata",
@@ -24,6 +43,11 @@
     }
   ],
   "packageRules": [
+    {
+      "matchDatasources": ["custom.darwin-release-asset"],
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "enabled": false
+    },
     {
       "matchManagers": ["custom.jsonata"],
       "matchFileNames": ["home/.omp/agent/mcp.json"],
