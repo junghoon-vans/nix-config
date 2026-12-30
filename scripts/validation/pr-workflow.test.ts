@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import prWorkflow from "../../home/.omp/agent/extensions/pr-workflow";
@@ -456,8 +456,8 @@ test("successful monitor replies request Slack re-review even at the original he
   await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-for (const started of [false, true]) {
-  test(`a failed re-review ${started ? "cannot be retried after start" : "can be reclaimed by another session before start"}`, async () => {
+for (const state of ["unstarted", "started", "orphaned", "released"]) {
+  test(`recovers failed re-reviews only when known unsent: ${state}`, async () => {
     const original = session();
     const opening = (await original.run("share")).details!;
     await original.run("record_delivery", { ticket: opening.ticket, channel, ts });
@@ -467,31 +467,36 @@ for (const started of [false, true]) {
     });
     const { ticket } = (await original.raw("request_rereview", { headSha: openHead })).details!;
     const start = { ticket };
-    if (started) {
+    if (state !== "unstarted") {
       expect((await original.raw("begin_delivery", start)).content[0].text).toContain("send once now");
+    }
+    if (state === "orphaned") {
+      await unlink(join(scratch, "omp-pr-workflow", "example", "repo", "7", `${openHead}.claim.json`));
+    } else if (state === "released") {
+      expect((await original.raw("release_unsent", start)).content[0].text).toContain("released");
     }
     const failure = await original.raw("report_rereview_failure", {
       headSha: openHead, reason: "Could not verify Slack delivery",
     });
-    expect((await original.raw("begin_delivery", start)).content[0].text).toContain("failed");
+    if (state === "unstarted" || state === "started") {
+      expect((await original.raw("begin_delivery", start)).content[0].text).toContain("failed");
+    }
     const replacement = session();
     const retry = await replacement.raw("request_rereview", { headSha: openHead });
-    if (started) {
+    if (state === "started" || state === "orphaned") {
       expect(failure.content[0].text).toContain("an uncertain delivery must not be retried");
       expect(retry.content[0].text).toContain("do not resend until reconciled");
       expect(retry.details).toBeUndefined();
     } else {
       expect(failure.content[0].text).toContain("failed before delivery started");
-      expect(retry.details?.ticket).toBe(ticket);
       expect(retry.details?.threadTs).toBe(ts);
-      const competitor = session();
-      const starts = await Promise.all([original, replacement, competitor].map(omp =>
-        omp.raw("begin_delivery", start).then(r => r.content[0].text)));
-      expect(starts).toEqual([
-        "This Slack re-review is scheduled in another session; do not send.",
-        "Delivery started; send once now.",
-        "This Slack re-review is scheduled in another session; do not send.",
-      ]);
+      if (state === "unstarted") expect(retry.details?.ticket).toBe(ticket);
+      else expect(retry.details?.ticket).not.toBe(ticket);
+      const contender = session();
+      const results = await Promise.all([original, replacement, contender].map(omp =>
+        omp.raw("begin_delivery", { ticket: retry.details!.ticket }).then(r => r.content[0].text)));
+      expect(results[1]).toBe("Delivery started; send once now.");
+      expect(results.filter(text => text === "Delivery started; send once now.")).toHaveLength(1);
     }
   });
 }
