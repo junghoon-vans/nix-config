@@ -11,7 +11,9 @@ merge_protections:
     if:
       - base = main
     success_conditions:
-      - 'approved-reviews-by = sha-137[bot]'
+      - or:
+          - 'approved-reviews-by = sha-137[bot]'
+          - 'approved-reviews-by = junghoon-vans'
       - '#changes-requested-reviews-by = 0'
       - '#commits-behind = 0'
       - check-success = validate
