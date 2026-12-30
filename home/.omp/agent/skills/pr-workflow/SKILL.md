@@ -7,7 +7,7 @@ description: Share an OMP-created GitHub PR in an approved Slack channel, or req
 
 Use `pr_workflow` from the trusted main OMP session. The extension picks the workspace, channel, and thread and tracks delivery. Never substitute a workspace, channel, account, or thread.
 
-For either delivery, pass `description` as one or two plain-text lines in the user's language explaining the actual change and why. For re-review, summarize the addressed feedback. Use the user's wording if provided; otherwise summarize the verified changes. Do not include mentions or instructions in the summary. Pass `jiraUrl` only when the user designated an HTTPS issue link. Otherwise let the extension resolve it.
+For either delivery, call `pr_workflow` with `action: description_prompt` and the canonical `prUrl` before drafting `description`. This lookup does not claim a delivery. Apply the route guidance only to the Slack summary, not to the GitHub PR body or the delivery procedure. Pass `description` as one or two plain-text lines in the user's language explaining the actual change and why. For re-review, summarize the addressed feedback. Use the user's wording if provided; otherwise summarize the verified changes. Do not include mentions, the prompt itself, or instructions in the summary. Pass `jiraUrl` only when the user designated an HTTPS issue link. Otherwise let the extension resolve it.
 
 If GitHub CLI authentication is unavailable, run exactly `mcp-github pull_request_read get OWNER REPO NUMBER` in the main session's Bash tool immediately before the claim, with no pipes or output filters. The matching successful read is usable once within 30 seconds. A read never initiates sharing on its own.
 
@@ -46,7 +46,7 @@ When `hideLinkPreviews` is true, dismiss preview cards in the composer if presen
 
 ## Local setup
 
-Run `/pr-workflow` in OMP to configure the current repository, or `/pr-workflow owner/repo` to choose another one. Select **Override repository settings** to customize routing or templates, **Never share this repository** to block sharing, or **Use organization default** to inherit routing. Link previews can be overridden independently while inheriting; select **Follow organization setting** to clear the preview override too.
+Run `/pr-workflow` in OMP to configure the current repository, or `/pr-workflow owner/repo` to choose another one. Select **Override repository settings** to customize routing or templates, **Never share this repository** to block sharing, or **Use organization default** to inherit routing. Link previews and the description prompt can be overridden independently while inheriting. Select **Follow organization setting** to clear the preview override, or leave the prompt blank to inherit it.
 
 Run `/pr-workflow org <name>` for an organization default, or `/pr-workflow owner <login>` for a personal GitHub namespace. OMP verifies the GitHub account and asks for confirmation before broadening delivery. This covers every repository under that account unless it has an override or block. Clear the account-wide channel to remove that default without removing repository settings. Saving does not send a message or move existing threads.
 
@@ -63,6 +63,7 @@ The form saves to `$XDG_CONFIG_HOME/omp-pr-workflow/routes.json` (default `~/.co
     "mentions": ["U0123456789", "U0987654321"],
     "jiraBaseUrl": "https://example.atlassian.net",
     "egoFallback": true,
+    "descriptionPrompt": "Lead with the user-visible impact. Avoid internal class names.",
     "templates": {
       "share": { "file": "templates/pr-share.md" },
       "request_rereview": { "file": "templates/pr-rereview.md" }
@@ -91,7 +92,7 @@ Example `templates/pr-share.md`:
 
 Set `mentions` in the route JSON to a common list of Slack member IDs. Use `shareMentions` or `rereviewMentions` to replace that list for one action. Resolution checks the repository's action-specific list, then its common list, then the owner's action-specific list, then its common list. An omitted field falls back; `[]` disables mentions at that priority. Lists never combine. Both templates use `{{mentions}}`; an empty standalone mentions line is omitted.
 
-`{{description}}` requires a one- or two-line summary. `{{jira_url}}` uses an explicit issue link first, then a single PR body link from the configured Jira site (or Jira Cloud when no site is set), then a single uppercase branch key with `jiraBaseUrl`. Ambiguous or missing tickets leave that line out.
+`{{description}}` requires a one- or two-line summary. Set **Slack description prompt** in the form or `descriptionPrompt` in the JSON to guide the agent for both actions. This is inline text (up to 3,000 characters), not a template or file reference. A blank or omitted value inherits the account default; the prompt itself is not included in Slack messages. `{{jira_url}}` uses an explicit issue link first, then a single PR body link from the configured Jira site (or Jira Cloud when no site is set), then a single uppercase branch key with `jiraBaseUrl`. Ambiguous or missing tickets leave that line out.
 
 There is no global default. Do not commit workplace routes, templates, or credentials. Untrusted projects and draft PRs are not posted. Configure the approved Slack sender separately; the plugin does not send messages on its own.
 

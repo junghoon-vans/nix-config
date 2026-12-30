@@ -637,6 +637,71 @@ test("renders per-repository share and re-review templates into the exact delive
   expect(rereview).toMatchObject({ message: `Re-review ${reviewHead} for ${prUrl}`, threadTs: ts });
 });
 
+test("looks up the effective route prompt without claiming or rendering it in Slack", async () => {
+  const path = process.env[configKey]!;
+  const ownerPrompt = "Lead with customer impact.";
+  const repoPrompt = "Name the changed API.";
+  const templates = { share: "{{description}}", request_rereview: "{{description}}" };
+  const routes = {
+    "example/*": { channel, descriptionPrompt: ownerPrompt, templates },
+    "example/repo": { descriptionPrompt: ` ${repoPrompt} ` },
+    "example/inherits": { descriptionPrompt: " " },
+    "example/blocked": null,
+    "example/invalid": { descriptionPrompt: 123 },
+    "example/over-limit": { descriptionPrompt: "x".repeat(3001) },
+  };
+  await writeFile(path, JSON.stringify(routes));
+  const omp = session();
+  const lookup = (repo = "repo", ctx = main) => omp.raw("description_prompt", { prUrl: prUrl.replace("/repo/", `/${repo}/`) }, ctx);
+  expect(await lookup()).toMatchObject({ content: [{ text: expect.stringContaining(repoPrompt) }], details: undefined });
+  expect((await lookup()).content[0].text).not.toContain(ownerPrompt);
+  expect((await lookup("inherits")).content[0].text).toContain(ownerPrompt);
+  for (const repo of ["blocked", "invalid", "over-limit"]) {
+    expect((await lookup(repo)).content[0].text).toContain("No Slack route");
+  }
+  expect((await lookup("repo", { ...main, isProjectTrusted: () => false })).content[0].text).not.toContain(repoPrompt);
+  expect((await lookup("repo", { ...main, agent: { kind: "task" } })).content[0].text).not.toContain(repoPrompt);
+  const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+  await expect(readFile(join(dir, "opened.claim.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  const opening = (await omp.run("share", { description: "The API includes status." })).details!;
+  expect(opening.message).toBe("The API includes status.");
+  await omp.run("record_delivery", { ticket: opening.ticket, channel, ts });
+  omp.remote.headRefOid = reviewHead;
+  expect((await lookup()).content[0].text).toContain(repoPrompt);
+  expect((await omp.run("request_rereview", { headSha: reviewHead, description: "Renamed the status field." })).details)
+    .toMatchObject({ threadTs: ts, message: "Renamed the status field." });
+  await writeFile(path, JSON.stringify({ "example/repo": { channel } }));
+  expect((await lookup()).content[0].text).toContain("No Slack description prompt is configured");
+});
+
+test("setup saves and clears a repository prompt while inheriting the Slack route", async () => {
+  const path = process.env[configKey]!;
+  const owner = { channel, descriptionPrompt: "Account guidance." };
+  const repoPrompt = "Repository guidance.";
+  await writeFile(path, JSON.stringify({ "example/*": owner }));
+  const omp = session();
+  let input = repoPrompt;
+  const ui = {
+    async formDialog(html: string) {
+      expect(html).toContain('value="inherit" selected');
+      if (!input) expect(html).toContain(`${repoPrompt}</textarea>`);
+      return { data: { mode: "inherit", channel: "", descriptionPrompt: input } };
+    },
+    async confirm() { throw new Error("Editing summary guidance does not replace the inherited route"); },
+    notify() {},
+  };
+  await omp.setup(ui, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+    "example/*": owner, "example/repo": { descriptionPrompt: repoPrompt },
+  });
+  expect((await omp.run("description_prompt")).content[0].text).toContain(repoPrompt);
+  expect((await omp.run("share")).details?.channel).toBe(channel);
+  input = "";
+  await omp.setup(ui, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/*": owner });
+  expect((await omp.run("description_prompt")).content[0].text).toContain(owner.descriptionPrompt);
+});
+
 test("rejects invalid templates without reserving a delivery", async () => {
   const omp = session();
   for (const share of ["{{unknown}}", "{{pr_url", "", "x".repeat(3001), null]) {
@@ -658,7 +723,7 @@ test("setup detects the repository, validates a pasted Slack link, and saves to 
     async formDialog(html) {
       forms.push(html);
       return { data: { mode: "custom", channel: forms.length === 1 ? "https://lookalike.invalid/archives/C123" :
-        `https://app.slack.com/client/T0123/${channel}`, share: "Review & discuss: {{pr_url}}" } };
+        `https://app.slack.com/client/T0123/${channel}`, share: "Review & discuss: {{pr_url}}", descriptionPrompt: " Explain <impact>. " } };
     },
     async confirm() { throw new Error("Saving a valid route must not ask to disable it"); },
     notify(message) { notices.push(message); },
@@ -666,9 +731,11 @@ test("setup detects the repository, validates a pasted Slack link, and saves to 
   expect(forms[0]).toContain("example/repo");
   expect(forms[1]).toContain("Enter a Slack channel link");
   expect(forms[1]).toContain("Review &amp; discuss:");
+  expect(forms[1]).toContain("Explain &lt;impact&gt;.");
   expect(notices).toEqual([`Slack route saved for example/repo (${channel}).`]);
   const stored = JSON.parse(await readFile(join(scratch, "omp-pr-workflow", "routes.json"), "utf8"));
-  expect(stored).toEqual({ "example/repo": { channel, templates: { share: "Review & discuss: {{pr_url}}" } } });
+  expect(stored).toEqual({ "example/repo": { channel, descriptionPrompt: "Explain <impact>.", templates: { share: "Review & discuss: {{pr_url}}" } } });
+  expect((await omp.run("description_prompt")).content[0].text).toContain("Explain <impact>.");
   expect((await omp.run("share")).details?.message).toBe(`Review & discuss: ${prUrl}`);
 });
 
