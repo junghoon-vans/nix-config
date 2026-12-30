@@ -42,6 +42,17 @@
       "versioningTemplate": "semver"
     },
     {
+      "customType": "regex",
+      "description": "Update the OMP release and its binary hash together",
+      "managerFilePatterns": ["/^release-pins\\.json$/"],
+      "matchStrings": [
+        "\"omp\"\\s*:\\s*\\{\\s*\"version\"\\s*:\\s*\"(?<currentValue>[^\"]+)\",\\s*\"hash\"\\s*:\\s*\"(?<currentDigest>sha256-[A-Za-z0-9+/]{43}=)\"\\s*\\}"
+      ],
+      "packageNameTemplate": "can1357/oh-my-pi",
+      "datasourceTemplate": "custom.darwin-release-asset",
+      "versioningTemplate": "semver"
+    },
+    {
       "description": "Update exact stable npm pins in enabled OMP MCP servers",
       "customType": "jsonata",
       "fileFormat": "json",
