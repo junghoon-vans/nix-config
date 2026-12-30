@@ -674,6 +674,34 @@ test("looks up the effective route prompt without claiming or rendering it in Sl
   expect((await lookup()).content[0].text).toContain("No Slack description prompt is configured");
 });
 
+test("setup saves and clears a repository prompt while inheriting the Slack route", async () => {
+  const path = process.env[configKey]!;
+  const owner = { channel, descriptionPrompt: "Account guidance." };
+  const repoPrompt = "Repository guidance.";
+  await writeFile(path, JSON.stringify({ "example/*": owner }));
+  const omp = session();
+  let input = repoPrompt;
+  const ui = {
+    async formDialog(html: string) {
+      expect(html).toContain('value="inherit" selected');
+      if (!input) expect(html).toContain(`${repoPrompt}</textarea>`);
+      return { data: { mode: "inherit", channel: "", descriptionPrompt: input } };
+    },
+    async confirm() { throw new Error("Editing summary guidance does not replace the inherited route"); },
+    notify() {},
+  };
+  await omp.setup(ui, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+    "example/*": owner, "example/repo": { descriptionPrompt: repoPrompt },
+  });
+  expect((await omp.run("description_prompt")).content[0].text).toContain(repoPrompt);
+  expect((await omp.run("share")).details?.channel).toBe(channel);
+  input = "";
+  await omp.setup(ui, "example/repo");
+  expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ "example/*": owner });
+  expect((await omp.run("description_prompt")).content[0].text).toContain(owner.descriptionPrompt);
+});
+
 test("rejects invalid templates without reserving a delivery", async () => {
   const omp = session();
   for (const share of ["{{unknown}}", "{{pr_url", "", "x".repeat(3001), null]) {

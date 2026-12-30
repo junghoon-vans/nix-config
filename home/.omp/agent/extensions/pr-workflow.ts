@@ -323,6 +323,8 @@ export default function prWorkflow(pi: ExtensionAPI): void {
         const routes = await readRoutes(configFile);
         const previous = routes[key];
         const inherited = org ? undefined : routes[orgKey];
+        const replacingRoute = previous === null ||
+          Object.keys(previous ?? {}).some(field => field !== "hideLinkPreviews" && field !== "descriptionPrompt");
         const previousWorkspace = previous?.workspace ?? inherited?.workspace;
         const previousTeamWorkspace = previous?.slackTeamWorkspace ?? previous?.workspace;
         const escapeHtml = (value: unknown) => typeof value === "string"
@@ -330,7 +332,7 @@ export default function prWorkflow(pi: ExtensionAPI): void {
           : "";
         let fields = {
           mode: !org && previous === null ? "block" :
-            inherited && !Object.keys(previous ?? {}).some(field => field !== "hideLinkPreviews") ? "inherit" : "custom",
+            inherited && !replacingRoute ? "inherit" : "custom",
           channel: previous?.slackTeamId && previous.channel && previousWorkspace === previousTeamWorkspace
             ? `https://app.slack.com/client/${previous.slackTeamId}/${previous.channel}`
             : previous?.channel,
@@ -377,24 +379,30 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
 </select></label>
 </form>`);
           if (!response || response.timedOut) return;
-          const { mode, channel: rawChannel, share, request_rereview, descriptionPrompt, workspace: rawWorkspace, mcpServer: rawServer, egoMode, previewMode } = response.data;
+          const { mode, channel: rawChannel, share, request_rereview, descriptionPrompt: rawPrompt, workspace: rawWorkspace, mcpServer: rawServer, egoMode, previewMode } = response.data;
           if (typeof rawChannel !== "string" || (!org && mode !== "custom" && mode !== "inherit" && mode !== "block")) return;
           fields = { mode: org ? "custom" : String(mode), channel: rawChannel,
             workspace: typeof rawWorkspace === "string" ? rawWorkspace.trim() : "",
             mcpServer: typeof rawServer === "string" ? rawServer.trim() : "",
             egoMode: egoMode === "on" || egoMode === "off" ? egoMode : "inherit",
             previewMode: previewMode === "hide" || previewMode === "keep" ? previewMode : "inherit",
-            descriptionPrompt: typeof descriptionPrompt === "string" ? descriptionPrompt.trim() : "",
+            descriptionPrompt: typeof rawPrompt === "string" ? rawPrompt.trim() : "",
             share: typeof share === "string" ? share : "", request_rereview: typeof request_rereview === "string" ? request_rereview : "" };
           const input = rawChannel.trim();
           let next: Route | null | undefined;
           let notice: string;
           const hideLinkPreviews = fields.previewMode === "inherit" ? undefined : fields.previewMode === "hide";
+          const descriptionPrompt = fields.descriptionPrompt || undefined;
+          const disabling = (!org && mode === "block") || (org && !input);
+          if (!disabling && fields.descriptionPrompt.length > descriptionPromptLimit) {
+            error = `Keep the Slack description prompt within ${descriptionPromptLimit.toLocaleString("en-US")} characters.`;
+            continue;
+          }
           if (!org && mode === "inherit") {
-            if (inherited && previous !== undefined && !(await ctx.ui.confirm("Use the organization default?", `Replace the repository setting for ${key} with the organization route (${inherited.channel}) and keep only the selected link preview preference.`))) return;
-            if (hideLinkPreviews !== undefined) next = { hideLinkPreviews };
-            notice = `Slack routing for ${key} now follows its organization default, if configured, with the selected link preview preference.`;
-          } else if ((!org && mode === "block") || (org && !input)) {
+            if (inherited && replacingRoute && !(await ctx.ui.confirm("Use the organization default?", `Replace the repository route for ${key} with the organization route (${inherited.channel}) and keep the selected link preview preference and description prompt.`))) return;
+            if (hideLinkPreviews !== undefined || descriptionPrompt !== undefined) next = { hideLinkPreviews, descriptionPrompt };
+            notice = `Slack routing for ${key} follows its organization default, if configured.`;
+          } else if (disabling) {
             if (org && !previous) return;
             const description = org
               ? `Remove the default for ${org}? Repository overrides and existing Slack threads are kept.`
@@ -430,10 +438,6 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               error = "Enter a Slack workspace URL before enabling Ego Lite.";
               continue;
             }
-            if (fields.descriptionPrompt.length > descriptionPromptLimit) {
-              error = `Keep the Slack description prompt within ${descriptionPromptLimit.toLocaleString("en-US")} characters.`;
-              continue;
-            }
             const templates = {
               share: parseTemplateField(share),
               request_rereview: parseTemplateField(request_rereview),
@@ -457,7 +461,7 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
                 `PRs from every repository under ${org} without an override or block can be shared to ${channel}${workspace ? ` in ${workspace}` : ""}.`))) return;
             }
             next = { channel, workspace, slackTeamId, slackTeamWorkspace, mcpServer, egoFallback,
-              hideLinkPreviews, descriptionPrompt: fields.descriptionPrompt || undefined, templates, mentions: previous?.mentions,
+              hideLinkPreviews, descriptionPrompt, templates, mentions: previous?.mentions,
               shareMentions: previous?.shareMentions, rereviewMentions: previous?.rereviewMentions, jiraBaseUrl: previous?.jiraBaseUrl };
             notice = `Slack route saved for ${key} (${effectiveChannel}).`;
           }
