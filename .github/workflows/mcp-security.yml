@@ -34,9 +34,14 @@ jobs:
           python-version: "3.15"
       - name: Test MCP inspection contract
         run: python -B -m unittest discover -s scripts/security -p 'test_scan_mcp.py'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
       - name: Install pinned Cisco MCP Scanner
         run: >-
-          python -m pip install --disable-pip-version-check --no-cache-dir
+          uv pip install --system --python "$(command -v python)" --no-cache
           -r scripts/security/mcp-requirements.txt
       - name: Inspect changed MCP servers (advisory only)
         if: github.event_name == 'pull_request'
