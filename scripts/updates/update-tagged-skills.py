@@ -7,8 +7,6 @@ import re
 import urllib.request
 from pathlib import Path
 
-from apm_lock import regenerate_lock
-
 SEMVER = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 GENERATED_TAG = re.compile(r"^agent-skills-[0-9a-f]{40}$")
 GIT_LINE = re.compile(r"^\s+- git: https://github\.com/([^/]+/[^.]+)\.git$")
@@ -39,7 +37,9 @@ def latest_compatible_tag(current: str, tags: list[str]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--apm", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--apm")
+    mode.add_argument("--check", action="store_true", help="report new tags without changing the manifest or lock")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[2]
@@ -66,7 +66,11 @@ def main() -> None:
             lines[index] = f"{match.group(1)}{latest}"
             changed = True
 
-    if changed:
+    if args.check:
+        print(str(changed).lower())
+    elif changed:
+        from apm_lock import regenerate_lock
+
         manifest_path.write_text("\n".join(lines) + "\n")
         regenerate_lock(root, args.apm)
 

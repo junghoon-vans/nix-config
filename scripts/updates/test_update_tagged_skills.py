@@ -1,4 +1,3 @@
-import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -9,11 +8,7 @@ from unittest.mock import patch
 
 import yaml
 
-SPEC = importlib.util.spec_from_file_location(
-    "update_tagged_skills", Path(__file__).with_name("update-tagged-skills.py")
-)
-updater = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(updater)
+from apm_lock import regenerate_lock
 
 
 @unittest.skipUnless(os.environ.get("APM_TEST_APM"), "set APM_TEST_APM to the pinned APM executable")
@@ -66,7 +61,7 @@ class TaggedSkillsDeploymentTests(unittest.TestCase):
                 for path in home.rglob("*") if path.is_file()
             }
             with patch.dict(os.environ, HOME=str(home), APM_HOME=str(apm_home)):
-                updater.regenerate_lock(root, apm)
+                regenerate_lock(root, apm)
             lock = yaml.safe_load((root / "apm.lock.yaml").read_text())
             self.assertEqual(lock["local_deployed_file_hashes"], authored_hashes)
             # Published v1.3.2 payload, independently observed in the original CI replay.
