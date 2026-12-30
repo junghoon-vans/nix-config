@@ -23,8 +23,6 @@ jobs:
           # APM runs the pinned Darwin binary; Logi verifies the macOS installer.
           - package: apm
             runner: macos-15
-          - package: gnomcp
-            runner: ubuntu-latest
           - package: logi-options-plus
             runner: macos-15
           - package: omp
