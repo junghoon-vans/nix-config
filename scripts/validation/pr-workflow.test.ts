@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import prWorkflow from "../../home/.omp/agent/extensions/pr-workflow";
@@ -433,7 +433,8 @@ test("successful monitor replies request Slack re-review even at the original he
   expect(next.messages).toHaveLength(0);
   const recovered = await next.raw("request_rereview", { headSha: openHead });
   expect(recovered.details?.ticket).toBe(claim.details?.ticket);
-  await recoveredOwner.raw("begin_delivery", { ticket: recovered.details!.ticket });
+  expect((await omp.raw("begin_delivery", { ticket: recovered.details!.ticket })).content[0].text)
+    .toContain("send once now");
   await next.event({ ...shell, content: [{ type: "text", text: `Posted a PR comment on example/repo#7: ${prUrl}#issuecomment-124` }] });
   expect(next.messages).toHaveLength(0);
   next.remote.headRefOid = "c".repeat(40);
@@ -454,6 +455,59 @@ test("successful monitor replies request Slack re-review even at the original he
   await next.run("record_delivery", { ticket: recovered.details!.ticket, channel, ts: "1735000000.100002" });
   await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 });
+
+for (const state of ["unstarted", "started", "orphaned", "released"]) {
+  test(`recovers failed re-reviews only when known unsent: ${state}`, async () => {
+    const original = session();
+    const opening = (await original.run("share")).details!;
+    await original.run("record_delivery", { ticket: opening.ticket, channel, ts });
+    await original.event({
+      toolName: "pr_monitor", input: { action: "reply" },
+      content: [{ type: "text", text: `Replied on thread PRRT_1: ${prUrl}#discussion_r123` }],
+    });
+    const { ticket } = (await original.raw("request_rereview", { headSha: openHead })).details!;
+    const start = { ticket };
+    if (state !== "unstarted") {
+      expect((await original.raw("begin_delivery", start)).content[0].text).toContain("send once now");
+    }
+    const dir = join(scratch, "omp-pr-workflow", "example", "repo", "7");
+    const claimPath = join(dir, `${openHead}.claim.json`);
+    if (state === "orphaned") {
+      await unlink(claimPath);
+    } else if (state === "released") {
+      const predecessor = "00000000-0000-4000-8000-000000000000";
+      const redirect = join(dir, `${openHead}.${predecessor}.started`);
+      const active = JSON.parse(await readFile(claimPath, "utf8"));
+      await mkdir(redirect);
+      await writeFile(join(redirect, "next.json"), JSON.stringify(active));
+      await writeFile(claimPath, JSON.stringify({ ...active, ticket: `${ticket.split("/").slice(0, -1).join("/")}/${predecessor}` }));
+      expect((await original.raw("release_unsent", start)).content[0].text).toContain("released");
+    }
+    const failure = await original.raw("report_rereview_failure", {
+      headSha: openHead, reason: "Could not verify Slack delivery",
+    });
+    if (state === "unstarted" || state === "started") {
+      expect((await original.raw("begin_delivery", start)).content[0].text).toContain("failed");
+    }
+    const replacement = session();
+    const retry = await replacement.raw("request_rereview", { headSha: openHead });
+    if (state === "started" || state === "orphaned") {
+      expect(failure.content[0].text).toContain("an uncertain delivery must not be retried");
+      expect(retry.content[0].text).toContain("do not resend until reconciled");
+      expect(retry.details).toBeUndefined();
+    } else {
+      expect(failure.content[0].text).toContain("failed before delivery started");
+      expect(retry.details?.threadTs).toBe(ts);
+      if (state === "unstarted") expect(retry.details?.ticket).toBe(ticket);
+      else expect(retry.details?.ticket).not.toBe(ticket);
+      const contender = session();
+      const results = await Promise.all([original, replacement, contender].map(omp =>
+        omp.raw("begin_delivery", { ticket: retry.details!.ticket }).then(r => r.content[0].text)));
+      expect(results[1]).toBe("Delivery started; send once now.");
+      expect(results.filter(text => text === "Delivery started; send once now.")).toHaveLength(1);
+    }
+  });
+}
 
 test("reload hands off an unstarted job even beside a malformed marker", async () => {
   const outgoing = session();

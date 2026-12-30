@@ -97,6 +97,12 @@ async function activeClaim(dir: string, slot: string, path: string) {
   return { claim, decision: undefined, marker: undefined };
 }
 
+async function hasDeliveryMarker(dir: string, slot: string): Promise<boolean> {
+  // Superseded claims use directories as redirects, not as evidence of a send.
+  return (await readdir(dir, { withFileTypes: true })).some(entry =>
+    !entry.isDirectory() && entry.name.startsWith(`${slot}.`) && entry.name.endsWith(".started"));
+}
+
 async function readRoutes(path: string): Promise<Routes> {
   const routes = await readJson<Routes>(path);
   if (routes === undefined) return {};
@@ -820,8 +826,12 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             if (queued.owner?.token !== scheduler || queued.owner.session !== current.session || queued.owner.turn !== current.turn) {
               return result("Only the scheduled owner can report this Slack re-review failure.");
             }
+            const { claim, marker } = await activeClaim(dir, head, join(dir, `${head}.claim.json`));
+            const unstarted = claim ? claim.prepared && !marker : !(await hasDeliveryMarker(dir, head));
             await replaceRereviewJob(path, { ...queued, status: "failed", reason });
-            return result("Slack re-review failure recorded; an uncertain delivery must not be retried.");
+            return result(unstarted
+              ? "Slack re-review failed before delivery started. A new request_rereview can recover it."
+              : "Slack re-review failure recorded; an uncertain delivery must not be retried.");
           });
         }
         if (params.action === "share" || params.action === "request_rereview") {
@@ -890,6 +900,9 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           if ((await stat(`${dir}.merged`, { throwIfNoEntry: false }))?.isFile()) {
             return result("PR is merged; do not send.");
           }
+          if (await readJson<Receipt>(join(dir, `${slot}.receipt.json`))) {
+            return result("Already sent; do not send again.");
+          }
           await mkdir(dir, { recursive: true, mode: 0o700 });
           const transportPath = join(dir, `${slot}.transport.json`);
           try {
@@ -901,12 +914,14 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             }
           }
           const claimPath = join(dir, `${slot}.claim.json`);
+          if (slot !== "opened" && !(await stat(claimPath, { throwIfNoEntry: false })) &&
+              await hasDeliveryMarker(dir, slot)) {
+            return result("Delivery marker has no claim; do not resend until reconciled.");
+          }
           try {
             await writeFile(claimPath, JSON.stringify(claim), { flag: "wx", mode: 0o600 });
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-            const receipt = await readJson<Receipt>(join(dir, `${slot}.receipt.json`));
-            if (receipt) return result("Already sent; do not send again.");
             const { claim: pending, decision, marker } = await activeClaim(dir, slot, claimPath);
             const blocked = "Delivery already reserved; do not resend until reconciled.";
             if (!pending?.prepared || !decision || marker?.isFile() || pending.channel !== channel ||
@@ -935,6 +950,17 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
               } finally {
                 await unlink(replacement);
               }
+            }
+          }
+          if (slot !== "opened") {
+            const jobPath = join(dir, `${slot}.rereview.json`);
+            const queued = await readJson<RereviewJob>(jobPath);
+            if (queued?.status === "failed") {
+              // Only an unstarted prepared claim reaches here. Transfer its scheduler
+              // ownership while holding the same lock used by begin_delivery.
+              await replaceRereviewJob(jobPath, {
+                status: "pending", replyUrl: queued.replyUrl, owner: schedulerOwner(ctx),
+              });
             }
           }
           // Archives permalinks can launch desktop Slack. Start in the web client when the
@@ -967,6 +993,9 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
             if (params.action === "begin_delivery") {
               if (match[3] !== "opened") {
                 const queued = await readJson<RereviewJob>(join(dir, `${match[3]}.rereview.json`));
+                if (queued?.status === "failed") {
+                  return result("This Slack re-review failed. Run request_rereview to recover it if delivery did not start.");
+                }
                 const current = schedulerOwner(ctx);
                 if (queued?.owner && (queued.owner.token !== scheduler ||
                     queued.owner.session !== current.session || queued.owner.turn !== current.turn)) {
@@ -989,6 +1018,9 @@ ${org ? "" : `<option value="inherit"${fields.previewMode === "inherit" ? " sele
           }
           if (params.action === "release_unsent") {
             await unlink(claimPath);
+            // Remove a start marker only after an explicit, definite non-delivery release.
+            // If interrupted between these operations, the orphan still blocks a retry.
+            if (started) await unlink(started);
             return result("Unsent delivery reservation released.");
           }
           const browserTs = claim.transport === "ego" && params.permalink ? browserReceipt(claim, params.permalink) : undefined;
