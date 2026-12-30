@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import importlib.util
 import json
 import re
@@ -80,9 +81,17 @@ def dependency_hash(module: Path, index: int) -> str:
     return hashes[0]
 
 
-def main() -> None:
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="report release changes without fetching or building sources")
+    args = parser.parse_args(argv)
     path = ROOT / "modules/languages/gno.nix"
     original = path.read_text()
+    releases = {name: latest_release(repository) for name, repository in PACKAGES.items()}
+    if args.check:
+        print(str(any(pin(original, name + "Rev") != commit
+                      for name, (_, commit) in releases.items())).lower())
+        return
     content = original
     versions = []
     with tempfile.TemporaryDirectory() as directory:
@@ -99,7 +108,7 @@ def main() -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, target)
         for index, (name, repository) in enumerate(PACKAGES.items()):
-            tag, commit = latest_release(repository)
+            tag, commit = releases[name]
             versions.append(f"{name} {tag}")
             if pin(content, name + "Rev") == commit:
                 continue
