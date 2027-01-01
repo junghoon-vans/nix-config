@@ -8,6 +8,7 @@
 
 let
   plugins = builtins.fromJSON (builtins.readFile ./tern-plugins.json);
+  ternVersion = (builtins.fromJSON (builtins.readFile ../release-pins.json)).tern.version;
   pluginDir = "Library/Application Support/Tern/plugins";
   validDirectory =
     directory:
@@ -33,7 +34,7 @@ let
       substituteInPlace "$out/tern/host.luau" \
         --replace-fail 'tern.getenv("PATH") or "", "[^:]+"' '"${pkgs.python313}/bin:" .. (tern.getenv("PATH") or ""), "[^:]+"'
       substituteInPlace "$out/tern/window.luau" \
-        --replace-fail 'else "python3")' 'else "${pkgs.python313}/bin/python3")'
+        --replace-fail '"python3"' '"${pkgs.python313}/bin/python3"'
       substituteInPlace "$out/omp-extension/waitingfor.ts" \
         --replace-fail ': ["python3"];' ': ["${pkgs.python313}/bin/python3"];'
     ''
@@ -64,15 +65,11 @@ let
     ) "Invalid Tern plugin ID: ${id}.";
     pkgs.runCommand "tern-plugin-${id}"
       {
-        inherit id source;
+        inherit id source ternVersion;
         nativeBuildInputs = [ pkgs.python3 ];
       }
       ''
-        python3 -c 'import pathlib, sys, tomllib
-        manifest = tomllib.loads((pathlib.Path(sys.argv[1]) / "plugin.toml").read_text(encoding="utf-8"))
-        actual = manifest.get("id")
-        if actual != sys.argv[2]:
-            sys.exit(f"Expected Tern plugin ID {sys.argv[2]!r}, got {actual!r}")' "$source" "$id"
+        python3 ${../scripts/updates/tern_manifest.py} "$source/plugin.toml" "$id" "$ternVersion"
         ln -s "$source" "$out"
       '';
   overseerOmpSource = "${config.home.homeDirectory}/${pluginDir}/overseer/omp";

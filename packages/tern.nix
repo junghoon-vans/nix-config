@@ -14,7 +14,7 @@ stdenvNoCC.mkDerivation {
   inherit (release) version;
 
   src = fetchurl {
-    url = "https://build.stencil.so/d/tern/${release.buildId}/Tern-${release.version}-macos-arm64.zip";
+    url = "https://github.com/stencil-hq/tern/releases/download/v${release.version}/Tern-${release.version}-macos-arm64.zip";
     inherit (release) hash;
   };
 

@@ -3,7 +3,7 @@ merge_protections_settings:
     - base = main
     - '-draft'
     - '-label = ci-repair/manual-review'
-    - '-head ~= ^automation/update-(openai-models|tern-plugins)\Z'
+    - '-head ~= ^automation/update-(openai-models|tern-plugins|openmarket|flake-(brew|protobuf|channels|unslop))\Z'
     - '-files ~= ^(\.mergify\.ya?ml|\.mergify/config\.ya?ml|\.github/mergify\.ya?ml|home/\.omp/agent/mcp\.json)\Z'
 
 merge_protections:
