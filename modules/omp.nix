@@ -37,8 +37,8 @@ let
   unslopUiSource = pkgs.fetchFromGitHub {
     owner = "heydamir";
     repo = "unslop";
-    rev = "4652254daff586ff4739849395a127b56f7f8cc7";
-    hash = "sha256-Hbh7CzRwkAbSg518C4R+e0bue675t6d842sT3IdlqhU=";
+    rev = "86c7e48a902b3ebab404a79489efdf16ae068773";
+    hash = "sha256-QXzzfgelQU/rDVDEPJfwhVTEQwwLCs/Bdc04Tjfe3Sk=";
   };
   # APM aliases rename directories only; OMP discovers the frontmatter name.
   unslopUiSkill = pkgs.runCommand "omp-unslop-ui-skill" { } ''
