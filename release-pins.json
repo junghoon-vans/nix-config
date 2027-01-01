@@ -37,9 +37,9 @@
     "hash": "sha256-raFU8Urf7J996vKZXpbnsVjnkSW0xqSEO06iSRkds1k="
   },
   "officecli": {
-    "version": "1.0.155",
-    "hash": "sha256-a4PKxVEgmVAZ8pm2MtmnyeiSaPOCtybh2tEjhk47V6o=",
-    "skillHash": "sha256-yVDShc5gAhcStHU/stn1kjCNViK6t3YikGHf7LHOVdQ="
+    "version": "1.0.169",
+    "hash": "sha256-X+AWAb7yKStHquLgMmxUJu3BNTGEyC2r8iVgoBDtrtY=",
+    "skillHash": "sha256-ceTF6hQ+rDbONjpbrhibifMhUEvuR0bO0kNhncPW5gQ="
   },
   "omp": {
     "version": "19.9.1",
