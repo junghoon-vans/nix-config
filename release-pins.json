@@ -16,8 +16,8 @@
     "hash": "sha256-8ZTCyXwYzzseVbW+hrzG8x2PthThltomaYbfRAJ+bmc="
   },
   "egoLite": {
-    "version": "2.2.0",
-    "hash": "sha256-qBNIMFxO3D+c3ajEQIuYt850A2W49O/Jkx3Q5/VVXro="
+    "version": "2.3.0",
+    "hash": "sha256-D0rYut4kctMUHZ5YDr/tphdkRijKekvFFjUfKyf3dHo="
   },
   "gnomcp": {
     "version": "0.13.1",
