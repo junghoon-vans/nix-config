@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -58,10 +59,35 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "flake.nix").write_text(FLAKE)
+            (root / "flake.lock").write_text("original lock")
             with patch.object(updater.subprocess, "run") as run:
                 self.assertTrue(updater.update("brew", root, api=lambda _: release("7.1.0")))
-            run.assert_called_once_with(["nix", "flake", "lock", "--update-input", "nix-homebrew/brew-src"], cwd=root, check=True)
+            run.assert_called_once_with(["nix", "flake", "update", "nix-homebrew/brew-src"], cwd=root, check=True)
             self.assertIn('brew/7.1.0', (root / 'flake.nix').read_text())
+
+    def test_failed_lock_update_restores_both_files_for_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            flake = root / "flake.nix"
+            lock = root / "flake.lock"
+            flake.write_text(FLAKE)
+            lock.write_text("original lock")
+            api = lambda _: release("7.1.0")
+
+            def fail(command, **_):
+                lock.write_text("failed update lock")
+                raise subprocess.CalledProcessError(1, command)
+
+            with patch.object(updater.subprocess, "run", side_effect=fail):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    updater.update("brew", root, api=api)
+            self.assertEqual(flake.read_text(), FLAKE)
+            self.assertEqual(lock.read_text(), "original lock")
+
+            with patch.object(updater.subprocess, "run", side_effect=lambda *_args, **_kwargs: lock.write_text("updated lock")):
+                self.assertTrue(updater.update("brew", root, api=api))
+            self.assertIn("brew/7.1.0", flake.read_text())
+            self.assertEqual(lock.read_text(), "updated lock")
 
 
 class ChannelTests(unittest.TestCase):

@@ -131,12 +131,19 @@ def update(lane, root=ROOT, *, check=False, api=github, list_branches=branches, 
         new, inputs = update_release(old, lane, api)
         changed = bool(inputs)
     if changed and not check:
-        path.write_text(new)
         if inputs:
-            command = ["nix", "flake", "lock"]
-            for name in inputs:
-                command.extend(["--update-input", name])
-            subprocess.run(command, cwd=root, check=True)
+            lock = root / "flake.lock"
+            original_lock = lock.read_bytes()
+            try:
+                path.write_text(new)
+                subprocess.run(["nix", "flake", "update", *inputs], cwd=root, check=True)
+            except (OSError, subprocess.CalledProcessError):
+                path.write_text(old)
+                if not lock.exists() or lock.read_bytes() != original_lock:
+                    lock.write_bytes(original_lock)
+                raise
+        else:
+            path.write_text(new)
     return changed
 
 
