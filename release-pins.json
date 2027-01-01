@@ -4,8 +4,8 @@
     "hash": "sha256-isqNuW8blHcPGw1ytt3cseu4EjyzcSUwsIzDh7NJo9g="
   },
   "agent-desktop": {
-    "version": "1.0.2",
-    "hash": "sha256-e+44UZbXtHjegM8FykMEqqOPDrpZOzQGrTwkfBdzvhk="
+    "version": "1.4.1",
+    "hash": "sha256-KVTDnpXJCRCS86dCK+PJlssnICLcxOG75OuyJj9hwDg="
   },
   "apm": {
     "version": "1.0.2",
