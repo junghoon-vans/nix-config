@@ -61,5 +61,9 @@
   "tern": {
     "version": "1.0.8",
     "hash": "sha256-z7OmpS5RyW2p+r+BZanDhoa82xNZsnwEYduWHDCWp0o="
+  },
+  "wasi-adapter": {
+    "version": "52.0.1",
+    "hash": "sha256-kDLVzEfzHd7rpb6g7EBYbidX/4CgTD5PbeypX3uT1X8="
   }
 }

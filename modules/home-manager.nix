@@ -8,6 +8,7 @@
 
 let
   inherit (workstationUser) username homeDirectory;
+  wasiAdapterRelease = (builtins.fromJSON (builtins.readFile ../release-pins.json)).wasi-adapter;
   apm = pkgs.callPackage ../packages/apm.nix { };
   apmInputs = pkgs.runCommand "nix-config-apm-inputs" { } ''
     mkdir -p "$out"
@@ -73,8 +74,8 @@ let
     env.RUSTFLAGS = "-C linker=wasm-ld";
     # Zed loads a WASI component, not the core module produced by wasip1.
     wasiAdapter = pkgs.fetchurl {
-      url = "https://github.com/bytecodealliance/wasmtime/releases/download/v30.0.2/wasi_snapshot_preview1.reactor.wasm";
-      hash = "sha256-BYocDKOrsq4B8f4wNbkACMksPvJCFP1HkGRjx5/GpYs=";
+      url = "https://github.com/bytecodealliance/wasmtime/releases/download/v${wasiAdapterRelease.version}/wasi_snapshot_preview1.reactor.wasm";
+      inherit (wasiAdapterRelease) hash;
     };
     extensionManifest = zedGnoManifest;
     installPhase = builtins.readFile ../scripts/zed/install-gno-extension.sh;

@@ -26,7 +26,7 @@
       "description": "Update release pins with a single published artifact hash",
       "managerFilePatterns": ["/^release-pins\\.json$/"],
       "matchStrings": [
-        "\"(?<depName>actionlint|agent-desktop|egoLite|kiri|tern)\"\\s*:\\s*\\{\\s*\"version\"\\s*:\\s*\"(?<currentValue>[^\"]+)\",\\s*\"hash\"\\s*:\\s*\"(?<currentDigest>sha256-[A-Za-z0-9+/]{43}=)\"\\s*\\}"
+        "\"(?<depName>actionlint|agent-desktop|egoLite|kiri|tern|wasi-adapter)\"\\s*:\\s*\\{\\s*\"version\"\\s*:\\s*\"(?<currentValue>[^\"]+)\",\\s*\"hash\"\\s*:\\s*\"(?<currentDigest>sha256-[A-Za-z0-9+/]{43}=)\"\\s*\\}"
       ],
       "autoReplaceStringTemplate": "\"{{{depName}}}\": {\n    \"version\": \"{{{newValue}}}\",\n    \"hash\": \"{{{newDigest}}}\"\n  }",
       "datasourceTemplate": "custom.pinned-release-asset",
@@ -44,18 +44,6 @@
       "registryUrlTemplate": "https://pypi.org/pypi/obsidian-wiki/json",
       "datasourceTemplate": "custom.pinned-release-asset",
       "versioningTemplate": "pep440"
-    },
-    {
-      "customType": "regex",
-      "description": "Update the exact WASI adapter asset and SHA-256",
-      "managerFilePatterns": ["/^modules\\/home-manager\\.nix$/"],
-      "matchStrings": [
-        "url = \"https://github\\.com/bytecodealliance/wasmtime/releases/download/v(?<currentValue>[^/\"]+)/wasi_snapshot_preview1\\.reactor\\.wasm\";\\s*hash = \"(?<currentDigest>sha256-[A-Za-z0-9+/]{43}=)\";"
-      ],
-      "autoReplaceStringTemplate": "url = \"https://github.com/bytecodealliance/wasmtime/releases/download/v{{{newValue}}}/wasi_snapshot_preview1.reactor.wasm\";\n      hash = \"{{{newDigest}}}\";",
-      "packageNameTemplate": "bytecodealliance/wasmtime",
-      "datasourceTemplate": "custom.pinned-release-asset",
-      "versioningTemplate": "semver"
     },
     {
       "customType": "regex",
@@ -144,6 +132,11 @@
       "matchDatasources": ["custom.pinned-release-asset"],
       "matchDepNames": ["tern"],
       "overridePackageName": "stencil-hq/tern"
+    },
+    {
+      "matchDatasources": ["custom.pinned-release-asset"],
+      "matchDepNames": ["wasi-adapter"],
+      "overridePackageName": "bytecodealliance/wasmtime"
     },
     {
       "matchManagers": ["custom.regex"],
