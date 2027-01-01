@@ -9,7 +9,7 @@
     home-manager.url = "github:nix-community/home-manager/release-26.11";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
     nix-homebrew.url = "github:zhaofengli/nix-homebrew";
-    nix-homebrew.inputs.brew-src.url = "github:Homebrew/brew/7.0.15";
+    nix-homebrew.inputs.brew-src.url = "github:Homebrew/brew/7.0.25";
     protobuf36 = {
       url = "github:protocolbuffers/protobuf/v37.1";
       flake = false;
