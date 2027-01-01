@@ -49,6 +49,11 @@ def logi_archive_version(url: str) -> str:
     return version
 
 
+def verify_arm64(binary: Path) -> None:
+    # Xcode's cctools lipo consumes the arguments after -verify_arch as architectures.
+    subprocess.run(["/usr/bin/lipo", str(binary), "-verify_arch", "arm64"], check=True)
+
+
 def logi_installer_version(archive: str) -> str:
     with tempfile.TemporaryDirectory() as directory:
         subprocess.run(["/usr/bin/ditto", "-x", "-k", archive, directory], check=True)
@@ -57,8 +62,7 @@ def logi_installer_version(archive: str) -> str:
             "/usr/bin/codesign", "--verify", "--deep", "--strict",
             "-R", '=anchor apple generic and certificate leaf[subject.OU] = "QED4VVPZWA"', str(app),
         ], check=True)
-        binary = app / "Contents/MacOS/logioptionsplus_installer"
-        subprocess.run(["/usr/bin/lipo", "-verify_arch", "arm64", str(binary)], check=True)
+        verify_arm64(app / "Contents/MacOS/logioptionsplus_installer")
         with (app / "Contents/Info.plist").open("rb") as plist:
             version = plistlib.load(plist).get("CFBundleVersion")
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version):
@@ -170,8 +174,7 @@ def verify_openmarket(archive: str, version: str, expected_hash: bytes) -> None:
                 actual = plistlib.load(plist).get("CFBundleShortVersionString")
             if actual != version:
                 raise ValueError(f"OpenMarket bundle version {actual!r} does not match {version}")
-            subprocess.run(["/usr/bin/lipo", "-verify_arch", "arm64",
-                            str(app / "Contents/MacOS/OpenMarket")], check=True)
+            verify_arm64(app / "Contents/MacOS/OpenMarket")
         finally:
             subprocess.run(["/usr/bin/hdiutil", "detach", str(mount)], check=True, capture_output=True)
 

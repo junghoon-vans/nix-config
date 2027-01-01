@@ -120,7 +120,9 @@ class DesktopReleaseTests(unittest.TestCase):
                 updater.verify_openmarket(str(archive), "1.2.3", hashlib.sha512(b"candidate").digest())
                 commands = [call.args[0] for call in run.call_args_list]
                 self.assertIn('certificate leaf[subject.OU] = "2W7N259A7A"', " ".join(commands[1]))
-                self.assertIn("-verify_arch", commands[2])
+                self.assertEqual(commands[2], [
+                    "/usr/bin/lipo", str(app / "MacOS/OpenMarket"), "-verify_arch", "arm64",
+                ])
                 self.assertEqual(commands[3][1], "detach")
                 (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": "1.2.2"}))
                 with self.assertRaisesRegex(ValueError, "bundle version"):
