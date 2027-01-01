@@ -73,8 +73,8 @@ let
     env.RUSTFLAGS = "-C linker=wasm-ld";
     # Zed loads a WASI component, not the core module produced by wasip1.
     wasiAdapter = pkgs.fetchurl {
-      url = "https://github.com/bytecodealliance/wasmtime/releases/download/v30.0.2/wasi_snapshot_preview1.reactor.wasm";
-      hash = "sha256-BYocDKOrsq4B8f4wNbkACMksPvJCFP1HkGRjx5/GpYs=";
+      url = "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.1/wasi_snapshot_preview1.reactor.wasm";
+      hash = "sha256-kDLVzEfzHd7rpb6g7EBYbidX/4CgTD5PbeypX3uT1X8=";
     };
     extensionManifest = zedGnoManifest;
     installPhase = builtins.readFile ../scripts/zed/install-gno-extension.sh;
