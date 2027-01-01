@@ -71,7 +71,11 @@ class ConfigurationChangeDetection(unittest.TestCase):
              "scripts/updates/report-update-results.py", "scripts/updates/test_update_results.py"],
             [".github/workflows/update-apm.yml", "scripts/updates/update-fixed-release.py"],
             [".github/workflows/update-gno.yml", "scripts/updates/update-gno.py"],
-            [".github/workflows/update-tern-plugins.yml", "scripts/updates/update-tern-plugins.py"],
+            [".github/workflows/update-tern-plugins.yml", "scripts/updates/update-tern-plugins.py",
+             "scripts/updates/tern_manifest.py"],
+            [".github/workflows/update-desktop-releases.yml", "scripts/updates/test_update_fixed_release.py"],
+            [".github/workflows/update-flake-sources.yml", "scripts/updates/update-flake-sources.py",
+             "scripts/updates/test_update_flake_sources.py"],
         ):
             with self.subTest(paths=paths):
                 self.check_paths(paths, "static", updater_tests=True)
@@ -100,6 +104,9 @@ class ConfigurationChangeDetection(unittest.TestCase):
         self.check_paths([".github/workflows/validate.yml"], "darwin",
                          model_support=True, skill_validation=True)
 
+    def test_scanner_pin_requires_runtime_verification_without_a_darwin_build(self):
+        self.check_paths(["scripts/security/install-skillspector.sh"], "static", scanner_changed=True)
+
     def test_omp_pin_change_requires_model_support(self):
         self.check_paths(["release-pins.json"], "darwin", model_support=True, changed_pin="omp")
 
@@ -127,7 +134,8 @@ class ConfigurationChangeDetection(unittest.TestCase):
         self.check_paths(["modules/languages/gno.nix", "docs/moved.md"], "darwin", rename=True)
 
     def check_paths(self, paths, profile, *, delete=False, rename=False, model_support=False,
-                    skill_validation=False, updater_tests=False, apm_regression=False, changed_pin="apm"):
+                    skill_validation=False, updater_tests=False, apm_regression=False,
+                    scanner_changed=False, changed_pin="apm"):
         with tempfile.TemporaryDirectory(prefix="configuration-ci-") as directory:
             root = Path(directory)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
@@ -190,6 +198,7 @@ class ConfigurationChangeDetection(unittest.TestCase):
                 "skill_validation_required": str(skill_validation).lower(),
                 "updater_tests_required": str(updater_tests).lower(),
                 "apm_regression_required": str(apm_regression).lower(),
+                "skill_scanner_changed": str(scanner_changed).lower(),
             })
 
 

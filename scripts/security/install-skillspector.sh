@@ -4,7 +4,7 @@ set -euo pipefail
 
 python_bin=$(command -v python)
 uv pip install --system --python "$python_bin" --no-cache \
-  'skillspector @ git+https://github.com/NVIDIA/SkillSpector.git@69d7d059da38160296b2311320ed4c72a9c3fdb6'
+  'skillspector @ git+https://github.com/NVIDIA/SkillSpector.git@69d7d059da38160296b2311320ed4c72a9c3fdb6' # skillspector-version: v2.12.0
 
 # uv can install this Git requirement despite its Requires-Python.
 "$python_bin" - <<'PY'

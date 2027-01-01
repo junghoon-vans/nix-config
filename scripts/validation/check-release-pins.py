@@ -17,23 +17,16 @@ for name, pin in pins.items():
         fields |= {"archiveVersion"}
     if name == "sem":
         fields = {"version", "hash", "licenseHash"}
-    if name == "tern":
-        fields = {"version", "hash", "buildId"}
     if not isinstance(pin, dict) or pin.keys() != fields:
         raise SystemExit(f"{name}: expected {', '.join(sorted(fields))}")
     if not isinstance(pin["version"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]*", pin["version"]):
         raise SystemExit(f"{name}: invalid version")
-    if name == "tern" and (
-        not isinstance(pin["buildId"], str)
-        or not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{7}", pin["buildId"])
-    ):
-        raise SystemExit("tern: invalid build ID")
     if name == "logi-options-plus" and (
         not isinstance(pin["archiveVersion"], str)
         or not re.fullmatch(r"[A-Za-z0-9._-]+", pin["archiveVersion"])
     ):
         raise SystemExit("logi-options-plus: invalid archive version ID")
-    for field in fields - {"version", "buildId", "archiveVersion"}:
+    for field in fields - {"version", "archiveVersion"}:
         digest = pin[field]
         if not isinstance(digest, str) or not digest.startswith("sha256-"):
             raise SystemExit(f"{name}.{field}: expected sha256 SRI hash")

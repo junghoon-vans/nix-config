@@ -7,6 +7,16 @@ from version_table import render_table
 
 
 class DependencyReportTests(unittest.TestCase):
+    def test_unslop_reports_unpacked_hash_and_revision_together(self):
+        old = ('  unslopUiSource = pkgs.fetchFromGitHub {\n'
+               '    owner = "heydamir";\n    repo = "unslop";\n'
+               '    rev = "old-revision";\n    hash = "old-hash";\n  };\n')
+        new = old.replace("old-revision", "new-revision").replace("old-hash", "new-hash")
+        rows = self.report("modules/omp.nix", old, new)
+        self.assertEqual(render_title(rows), "chore(deps): update unslop-ui")
+        self.assertIn("hash: new-hash", rows[0]["next"])
+        self.assertEqual(rows[0]["compare"], "https://github.com/heydamir/unslop/compare/old-revision...new-revision")
+
     def test_repository_moves_never_compare_revisions_in_the_wrong_repository(self):
         before = {"example": {"repository": "org/old", "revision": "old", "hash": "a"}}
         after = {"example": {"repository": "org/new", "revision": "new", "hash": "b"}}
