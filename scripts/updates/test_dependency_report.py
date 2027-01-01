@@ -237,6 +237,24 @@ class DependencyReportTests(unittest.TestCase):
         self.assertEqual(render_title(manifest_rows + rows),
                          "chore(deps): update APM org/skills / skills/a, APM org/skills / skills/transitive")
 
+    def test_apm_title_omits_timestamp_only_changes_but_body_keeps_them(self):
+        before = {"dependencies": [
+            {"repo_url": "org/skills", "virtual_path": "skills/unchanged",
+             "resolved_commit": "same", "resolved_at": "old"},
+            {"repo_url": "org/skills", "virtual_path": "skills/updated",
+             "resolved_commit": "old"},
+        ]}
+        after = copy.deepcopy(before)
+        after["dependencies"][0]["resolved_at"] = "new"
+
+        with self.assertRaisesRegex(ValueError, "No dependency changes"):
+            render_title(self.report("apm.lock.yaml", before, after))
+
+        after["dependencies"][1]["resolved_commit"] = "new"
+        rows = self.report("apm.lock.yaml", before, after)
+        self.assertEqual(render_title(rows), "chore(deps): update APM org/skills / skills/updated")
+        self.assertRegex(render_body(rows), r"APM lock org/skills / skills/unchanged[^\n]+Lock metadata changed")
+
     def test_added_removed_missing_metadata_and_noop(self):
         rows = self.report("release-pins.json", {"gone": {"hash": "old"}}, {"new": {"hash": "new"}})
         self.assertEqual(rows[0]["change"], "Removed")
