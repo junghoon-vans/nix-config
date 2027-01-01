@@ -54,8 +54,8 @@
     "hash": "sha256-pA5BKl71JD+udzHndCOG3j79wPeUF47+IAkVyzmnyZA="
   },
   "sem": {
-    "version": "0.29.1",
-    "hash": "sha256-ZZSUDZxIYoGH40gjZ+eva2/RN/5qhwCuyi9aVTVanEA=",
+    "version": "0.30.1",
+    "hash": "sha256-VGqkgaDqNHIdxfqWRC7keS+i/WTp5PjuO7xCRUNE+W8=",
     "licenseHash": "sha256-AXPQ/A6jilEk6cx+6p2wGhQUHOEkBQjrSX9wE5T+Ses="
   },
   "tern": {
