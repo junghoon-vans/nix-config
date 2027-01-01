@@ -42,8 +42,8 @@
     "skillHash": "sha256-ceTF6hQ+rDbONjpbrhibifMhUEvuR0bO0kNhncPW5gQ="
   },
   "omp": {
-    "version": "19.9.1",
-    "hash": "sha256-pGU8h4KGQm11YT8X94ksUBLJm1n/EO7U+zcSRDtqCn8="
+    "version": "19.9.2",
+    "hash": "sha256-Wbn6NPgiba24P2mJdIq8bw5j3Zbi/O1jyVj2oCcMzGU="
   },
   "omp-pr-monitor": {
     "version": "0.11.0",
