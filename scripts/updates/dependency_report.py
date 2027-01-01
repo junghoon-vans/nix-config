@@ -254,10 +254,12 @@ def collect_rows(before, after):
 
 
 def render_title(rows):
-    """Name changed direct dependencies; transitive lock detail belongs in the body."""
+    """Name changed direct dependencies; incidental lock metadata belongs in the body."""
     names = []
     for item in rows:
-        if item.get("scope") in ("transitive", "locked") or item["change"] in ("Unchanged", "Metadata unavailable"):
+        if item.get("scope") in ("transitive", "locked") or item["change"] in (
+            "Unchanged", "Metadata unavailable", "Lock metadata changed (pin unchanged)",
+        ):
             continue
         name = item.get("title", item["dependency"])
         if name.startswith(("APM ref ", "APM lock ")):
