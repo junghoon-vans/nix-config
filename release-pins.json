@@ -50,8 +50,8 @@
     "hash": "sha256-NjRKlvQ7aYLqE8dqqP93tnSodvYRflPmGJ4gxCEzT1g="
   },
   "openmarket": {
-    "version": "0.1.9",
-    "hash": "sha256-pA5BKl71JD+udzHndCOG3j79wPeUF47+IAkVyzmnyZA="
+    "version": "0.1.11",
+    "hash": "sha256-6x6+tu3xgp6XwdF9aKeDEhiVpIQam4JyloAp5OUee68="
   },
   "sem": {
     "version": "0.30.1",
