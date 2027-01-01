@@ -102,6 +102,10 @@ def stable_version(version: object) -> str:
     return version
 
 
+def is_newer(candidate: str, pinned: str) -> bool:
+    return tuple(map(int, candidate.split("."))) > tuple(map(int, stable_version(pinned).split(".")))
+
+
 def npm_monitor_release() -> tuple[str, str]:
     metadata = json.loads(read_url("https://registry.npmjs.org/@sesori%2fpr-monitor-pi/latest"))
     version = stable_version(metadata["version"])
@@ -175,19 +179,19 @@ def verify_openmarket(archive: str, version: str, expected_hash: bytes) -> None:
 def update_special_pin(package: str, current: dict, check: bool) -> dict | bool:
     if package == MONITOR_PACKAGE:
         version, url = npm_monitor_release()
+        newer = is_newer(version, current["version"])
         if check:
-            return version != current["version"]
-        if version == current["version"]:
+            return newer
+        if not newer:
             return current
         return {"version": version, "hash": prefetch_unpack(url)}
 
     version, url, digest = openmarket_release()
+    newer = is_newer(version, current["version"])
     if check:
-        return version != current["version"]
-    if version == current["version"]:
+        return newer
+    if not newer:
         return current
-    if tuple(map(int, version.split("."))) < tuple(map(int, current["version"].split("."))):
-        raise ValueError("OpenMarket stable feed would downgrade the installed version")
     artifact = prefetch_file(url)
     verify_openmarket(artifact["storePath"], version, digest)
     return {"version": version, "hash": artifact["hash"]}
@@ -233,18 +237,19 @@ def main() -> None:
     if not tag.startswith(tag_prefix):
         raise SystemExit(f"unexpected {repository} release tag: {tag}")
     version = stable_version(tag.removeprefix(tag_prefix))
+    pinned = manifest[args.package]["version"]
+    if not is_newer(version, pinned):
+        print("false" if args.check else pinned)
+        return
     asset_name = asset_template.format(version=version)
     try:
         url = next(asset["browser_download_url"] for asset in release["assets"] if asset["name"] == asset_name)
     except StopIteration as error:
         raise SystemExit(f"release {tag} has no {asset_name} asset") from error
     if args.check:
-        print(str(version != manifest[args.package]["version"]).lower())
+        print("true")
         return
 
-    if version == manifest[args.package]["version"]:
-        print(version)
-        return
     updated = {"version": version, "hash": prefetch_file(url)["hash"]}
     if args.package == "officecli":
         skill_url = f"https://raw.githubusercontent.com/{repository}/{tag}/skills/officecli/SKILL.md"

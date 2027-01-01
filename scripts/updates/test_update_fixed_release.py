@@ -146,6 +146,54 @@ class DesktopReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     updater.npm_monitor_release()
 
+    def test_desktop_feeds_do_not_downgrade_or_refetch_current_version(self):
+        current = {"version": "1.10.0", "hash": "sha256-old"}
+        for version in ("1.9.9", "1.10.0"):
+            with (
+                self.subTest(version=version),
+                patch.object(updater, "npm_monitor_release", return_value=(version, "npm-url")),
+                patch.object(updater, "openmarket_release", return_value=(version, "dmg-url", b"x" * 64)),
+                patch.object(updater, "prefetch_unpack") as unpack,
+                patch.object(updater, "prefetch_file") as download,
+            ):
+                for package in ("omp-pr-monitor", "openmarket"):
+                    self.assertFalse(updater.update_special_pin(package, current, True))
+                    self.assertEqual(updater.update_special_pin(package, current, False), current)
+                unpack.assert_not_called()
+                download.assert_not_called()
+
+    def test_newer_npm_version_updates_the_pin_with_unpacked_hash(self):
+        with (
+            patch.object(updater, "npm_monitor_release", return_value=("1.10.0", "npm-url")),
+            patch.object(updater, "prefetch_unpack", return_value="sha256-new") as unpack,
+        ):
+            current = {"version": "1.9.9", "hash": "sha256-old"}
+            self.assertTrue(updater.update_special_pin("omp-pr-monitor", current, True))
+            unpack.assert_not_called()
+            self.assertEqual(updater.update_special_pin("omp-pr-monitor", current, False),
+                             {"version": "1.10.0", "hash": "sha256-new"})
+            unpack.assert_called_once_with("npm-url")
+
+    def test_rolled_back_github_latest_does_not_update_release_pin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "release-pins.json"
+            original = {"sem": {"version": "1.10.0", "hash": "old", "licenseHash": "license"}}
+            manifest.write_text(json.dumps(original))
+            for args, output in [(["--check"], "false"), ([], "1.10.0")]:
+                with (
+                    self.subTest(args=args),
+                    patch.object(updater, "__file__", str(root / "scripts/updates/update-fixed-release.py")),
+                    patch("sys.argv", ["updater", "sem", *args]),
+                    patch.object(updater, "github_json", return_value={"tag_name": "v1.9.9", "assets": []}),
+                    patch.object(updater, "prefetch_file") as download,
+                    patch("builtins.print") as log,
+                ):
+                    updater.main()
+                    log.assert_called_once_with(output)
+                    download.assert_not_called()
+                self.assertEqual(json.loads(manifest.read_text()), original)
+
     def test_secondary_hash_success_changes_only_selected_pin(self):
         for package, field in (("officecli", "skillHash"), ("sem", "licenseHash")):
             with self.subTest(package=package), tempfile.TemporaryDirectory() as directory:
