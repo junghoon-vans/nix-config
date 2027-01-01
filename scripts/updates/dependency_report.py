@@ -22,7 +22,7 @@ SPEC.loader.exec_module(fixed_release)
 PATHS = (
     "flake.nix", "flake.lock", "release-pins.json", "modules/languages/gno.nix",
     "home/.omp/agent/mcp.json", "apm.yml", "apm.lock.yaml",
-    "modules/tern-plugins.json",
+    "modules/tern-plugins.json", "modules/omp.nix",
 )
 
 
@@ -203,6 +203,17 @@ def collect_rows(before, after):
                         repository = source.get("repository") if (a or {}).get("repository") == (b or {}).get("repository") else None
                         rows.append(row(name, pin(a), pin(b), repository,
                                         (a or {}).get("revision"), (b or {}).get("revision")))
+        elif path == "modules/omp.nix":
+            def unslop(text):
+                block = re.search(r'(?ms)^\s*unslopUiSource = pkgs\.fetchFromGitHub \{\n(.*?)^\s*\};', text or "")
+                return dict(re.findall(r'(?m)^\s*(owner|repo|rev|hash) = "([^"\n]+)";', block[1])) if block else None
+            a, b = unslop(old_text), unslop(new_text)
+            if a != b:
+                first = (a or {}).get("owner"), (a or {}).get("repo")
+                last = (b or {}).get("owner"), (b or {}).get("repo")
+                repository = "/".join(first) if first == last and all(first) else None
+                rows.append(row("unslop-ui", pin(a), pin(b), repository,
+                                (a or {}).get("rev"), (b or {}).get("rev")))
         elif path == "modules/languages/gno.nix":
             for name, repository in (("gno", "gnolang/gno"), ("gnopls", "gnoverse/gnopls")):
                 def source(text):

@@ -54,6 +54,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: >-
           steps.detect.outputs.skill_validation_required == 'true' ||
+          steps.detect.outputs.skill_scanner_changed == 'true' ||
           (steps.detect.outputs.updater_tests_required == 'true' && steps.detect.outputs.profile != 'darwin')
         with:
           version: latest-known
@@ -72,7 +73,7 @@ jobs:
         working-directory: scripts/updates
         run: |
           suites=(test_open_update_pr test_model_workflow test_update_fixed_release
-                  test_apm_lock test_update_gno test_update_tern_plugins)
+                  test_apm_lock test_update_gno test_update_tern_plugins test_update_flake_sources)
           if [ -f test_update_results.py ]; then
             suites+=(test_update_results)
           fi
@@ -91,6 +92,12 @@ jobs:
           --base-ref "$(git rev-parse --verify HEAD^1)"
           --output-dir "$RUNNER_TEMP/skill-input-validation"
           --plan-only
+      - name: Verify changed SkillSpector pin on its supported runtime
+        if: steps.detect.outputs.skill_scanner_changed == 'true'
+        run: >-
+          uv run --isolated --no-project --python 3.14
+          --with-requirements scripts/security/requirements.txt
+          -- bash -ec 'scripts/security/install-skillspector.sh; skillspector --version'
 
   model-support:
     name: OpenAI model static compatibility

@@ -2,13 +2,15 @@
 """Update Nix-managed Tern plugins to descendant GitHub stable releases only."""
 
 import argparse
+import base64
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import tomllib
 from urllib.parse import quote
 
 from github_plugin_source import HASH, SHA, github, prefetch, source_file
+from tern_manifest import compatible, version
 
 
 def candidate(repository, current, api):
@@ -29,7 +31,11 @@ def candidate(repository, current, api):
     return revision, tag
 
 
-def update(pin_file, *, dry_run=False, check_only=False, api=github, fetch=prefetch):
+def update(pin_file, *, dry_run=False, check_only=False, api=github, fetch=prefetch,
+           release_pins=None):
+    if release_pins is None:
+        release_pins = Path(__file__).resolve().parents[2] / "release-pins.json"
+    tern_version = version(json.loads(release_pins.read_text())["tern"]["version"])
     plugins = json.loads(pin_file.read_text())
     changes = []
     for plugin_id, plugin in plugins.items():
@@ -47,18 +53,31 @@ def update(pin_file, *, dry_run=False, check_only=False, api=github, fetch=prefe
             if not check_only:
                 print(f"{plugin_id}: retaining {current} (latest release: {tag})")
             continue
-        changes.append(f"{plugin_id}: {tag} ({current} → {revision})")
+        directory = PurePosixPath(plugin.get("directory", ""))
+        if directory.is_absolute() or ".." in directory.parts:
+            raise ValueError(f"{plugin_id}: invalid plugin directory")
+        manifest_path = directory / "plugin.toml"
+        content = api(f"repos/{repository}/contents/{quote(str(manifest_path), safe='/')}?ref={revision}")
+        if content.get("encoding") != "base64" or not isinstance(content.get("content"), str):
+            raise ValueError(f"{plugin_id}: invalid GitHub manifest response")
+        manifest = tomllib.loads(base64.b64decode(content["content"], validate=False).decode("utf-8"))
+        if not compatible(manifest, plugin_id, tern_version):
+            if not check_only:
+                print(f"{plugin_id}: skipping {tag} (requires Tern {manifest['min_tern_version']})")
+            continue
         if check_only:
+            changes.append(f"{plugin_id}: {tag} ({current} → {revision})")
             continue
         artifact_hash, source = fetch(f"https://github.com/{repository}/archive/{revision}.tar.gz")
-        directory = Path(plugin.get("directory", ""))
-        manifest = tomllib.loads(source_file(source, directory / "plugin.toml").read_text())
-        if manifest.get("schema") != 1 or manifest.get("id") != plugin_id:
-            raise ValueError(f"{plugin_id}: expected schema 1 manifest with matching ID")
+        manifest = tomllib.loads(source_file(source, Path(manifest_path)).read_text())
+        if not compatible(manifest, plugin_id, tern_version):
+            print(f"{plugin_id}: skipping {tag} (requires Tern {manifest['min_tern_version']})")
+            continue
         entries = [manifest[field] for field in ("host", "window") if field in manifest]
         for entry in entries + manifest.get("styles", []):
             source_file(source, directory / entry)
         plugin.update(revision=revision, hash=artifact_hash)
+        changes.append(f"{plugin_id}: {tag} ({current} → {revision})")
 
     if check_only:
         return bool(changes)

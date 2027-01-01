@@ -13,7 +13,7 @@ stdenvNoCC.mkDerivation {
   inherit (release) version;
 
   src = fetchurl {
-    url = "https://download.runkiri.com/Kiri-${release.version}-arm64.dmg";
+    url = "https://github.com/libracoder/kiri/releases/download/v${release.version}/Kiri-${release.version}-arm64.dmg";
     inherit (release) hash;
   };
 
