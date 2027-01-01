@@ -65,11 +65,12 @@ while IFS= read -r -d '' path; do
       updater_tests_required=true
       apm_regression_required=true
       ;;
-    scripts/security/install-skillspector.sh)
-      path_profile=static
-      skill_scanner_changed=true
-      ;;
+    scripts/security/install-skillspector.sh) path_profile=static ;;
     *) path_profile=darwin ;;
+  esac
+  case "$path" in
+    .github/workflows/validate.yml|scripts/security/install-skillspector.sh|scripts/security/requirements.txt)
+      skill_scanner_changed=true ;;
   esac
   case "$path" in
     home/.omp/agent/config.yml|scripts/updates/*model*.py|\

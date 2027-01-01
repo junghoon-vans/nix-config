@@ -101,8 +101,10 @@ class ConfigurationChangeDetection(unittest.TestCase):
                          "darwin", updater_tests=True, apm_regression=True)
 
     def test_validation_workflow_changes_exercise_model_and_skill_checks(self):
-        self.check_paths([".github/workflows/validate.yml"], "darwin",
-                         model_support=True, skill_validation=True)
+        for path in (".github/workflows/validate.yml", "scripts/security/requirements.txt"):
+            with self.subTest(path=path):
+                self.check_paths([path], "darwin", model_support=True,
+                                 skill_validation=True, scanner_changed=True)
 
     def test_scanner_pin_requires_runtime_verification_without_a_darwin_build(self):
         self.check_paths(["scripts/security/install-skillspector.sh"], "static", scanner_changed=True)
