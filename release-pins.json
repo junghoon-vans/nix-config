@@ -46,8 +46,8 @@
     "hash": "sha256-Wbn6NPgiba24P2mJdIq8bw5j3Zbi/O1jyVj2oCcMzGU="
   },
   "omp-pr-monitor": {
-    "version": "0.11.0",
-    "hash": "sha256-NjRKlvQ7aYLqE8dqqP93tnSodvYRflPmGJ4gxCEzT1g="
+    "version": "0.12.0",
+    "hash": "sha256-kGiOPLLS3hDOuVh1lWXHlv7CjCM+ZHJI26A2n2cZkxc="
   },
   "openmarket": {
     "version": "0.1.11",

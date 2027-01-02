@@ -94,6 +94,7 @@ in
         pollIntervalSeconds = 30;
         debounceMinutes = 0.1;
         maxCiWaitMinutes = 0.1;
+        readyLabel = false;
       };
       ".omp/agent/extensions/agent-wiki.ts".source = ../home/.omp/agent/extensions/agent-wiki.ts;
       ".omp/agent/extensions/pr-workflow.ts".source = ../home/.omp/agent/extensions/pr-workflow.ts;
